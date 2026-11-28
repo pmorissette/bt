@@ -3803,10 +3803,12 @@ backtester.</p>
 <dd><p>Set commission (transaction fee) function.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>fn</strong> (<em>fn</em><em>(</em><em>quantity</em><em>, </em><em>price</em><em>)</em>) – Function used to determine commission</p></li>
-<li><p><strong>amount.</strong></p></li>
-</ul>
+<dd class="field-odd"><p><strong>fn</strong> (<em>fn</em><em>(</em><em>quantity</em><em>, </em><em>price</em><em>)</em>) – Function used to determine commission
+amount. <code class="docutils literal notranslate"><span class="pre">quantity</span></code> is signed: it is negative when selling or
+shorting, so use <code class="docutils literal notranslate"><span class="pre">abs(quantity)</span></code> for per-share fees. The function
+is also called with trial quantities while the allocation is being
+solved (for example when <code class="docutils literal notranslate"><span class="pre">integer_positions=True</span></code>), not only with
+executed trades, so it should be free of side effects.</p>
 </dd>
 </dl>
 </dd></dl>
