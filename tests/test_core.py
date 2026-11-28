@@ -3561,6 +3561,43 @@ def test_integer_positions_with_nonlinear_commissions():
     assert s.capital == pytest.approx(1000 - 285.9975)
 
 
+def test_commission_fn_gets_signed_and_trial_quantities():
+    c = SecurityBase("c")
+    s = StrategyBase("s", [c])
+
+    calls = []
+
+    def commissions(q, p):
+        calls.append(q)
+        # $0.01 per share, regardless of the price
+        return abs(q) * 0.01
+
+    s.set_commissions(commissions)
+    c = s["c"]
+
+    dts = pd.date_range("2010-01-01", periods=1)
+    data = pd.DataFrame(index=dts, columns=["c"], data=10.0)
+    s.setup(data)
+    s.update(dts[0], data.loc[dts[0]])
+    s.adjust(1000)
+
+    # buying passes a positive quantity
+    c.allocate(500)
+    # the commission is paid out of the allocated amount: 49 * 10 + 0.49 = 490.49 fits
+    # in 500 but 50 * 10 + 0.50 = 500.50 does not
+    assert c.position == 49
+    assert s.capital == pytest.approx(1000 - 490.49)
+    # the function is also called with the trial quantity of 50 that was never executed
+    assert 50 in calls and 49 in calls
+    assert calls and all(q > 0 for q in calls)
+
+    # selling passes a negative quantity
+    del calls[:]
+    c.allocate(-100)
+    assert c.position < 49
+    assert calls and all(q < 0 for q in calls)
+
+
 def test_degenerate_shorting():
     # can have situation where you short infinitely if commission/share > share
     # price
