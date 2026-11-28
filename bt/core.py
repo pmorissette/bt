@@ -2529,4 +2529,3 @@ class AlmgrenChrissCostModel(CostModel):
             return 0.0
         part = abs_q / V
         return ((0.5 * self.alpha + self.beta) * sigma * part + self.epsilon) * abs_q * p
-    
