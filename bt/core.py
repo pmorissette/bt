@@ -1229,7 +1229,11 @@ class StrategyBase(Node):
 
         Args:
             fn (fn(quantity, price)): Function used to determine commission
-            amount.
+            amount. ``quantity`` is signed: it is negative when selling or
+            shorting, so use ``abs(quantity)`` for per-share fees. The function
+            is also called with trial quantities while the allocation is being
+            solved (for example when ``integer_positions=True``), not only with
+            executed trades, so it should be free of side effects.
 
         """
         self.commission_fn = fn
@@ -2525,3 +2529,4 @@ class AlmgrenChrissCostModel(CostModel):
             return 0.0
         part = abs_q / V
         return ((0.5 * self.alpha + self.beta) * sigma * part + self.epsilon) * abs_q * p
+    
