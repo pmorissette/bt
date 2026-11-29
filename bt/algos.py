@@ -1896,28 +1896,41 @@ class CorporateActions(Algo):
         self.splits = splits.fillna(1.0)
         # The last date each strategy had its splits applied, so that a date's
         # splits are applied once.
-        self._split_dates = {}
+        self._split_dates = []
+
+    def _split_record(self, target):
+        if isinstance(self._split_dates, dict):
+            # Older saved backtests stored these dates in a dict keyed by strategy.
+            self._split_dates = [[owner, date] for owner, date in self._split_dates.items()]
+        for record in self._split_dates:
+            if record[0] is target:
+                return record
+        return None
 
     def _on_new_date(self, target):
         # The target has moved to a new date and is about to value its
         # positions at that date's prices, which is the value the bankruptcy
         # check uses. Split the positions first.
-        if self._split_dates.get(target) != target.now:
+        record = self._split_record(target)
+        if record is None or record[1] != target.now:
             ratios = self._split_ratios(target)
             if ratios:
                 # As in __call__, check the dividends before a split changes portfolio state.
                 self._dividend_row(target)
-            self._split(target, ratios)
+            self._split(target, ratios, record)
 
     def __call__(self, target):
-        # In a Strategy's stack, the splits were applied when the target moved to this date.
-        ratios = self._split_ratios(target) if self._split_dates.get(target) != target.now else {}
+        # Earlier Algos may have bought securities since the pre-valuation check.
+        ratios = self._split_ratios(target)
         # Check both action sets before the first split can change portfolio state.
         dividend_row = self._dividend_row(target)
 
         # A split changes positions without a transaction, so invalidate cached tree values.
-        if self._split(target, ratios):
-            target.root.stale = True
+        record = self._split_record(target)
+        if record is None or record[1] != target.now:
+            self._split(target, ratios, record)
+            if ratios:
+                target.root.stale = True
 
         # adjust capital due to dividends
         if dividend_row is not None:
@@ -1962,12 +1975,14 @@ class CorporateActions(Algo):
                 raise ValueError("Corporate action dividend must be finite")
         return dividend_row
 
-    def _split(self, target, ratios):
+    def _split(self, target, ratios, record):
         # Record the date so that its splits are not applied again.
-        self._split_dates[target] = target.now
+        if record is None:
+            self._split_dates.append([target, target.now])
+        else:
+            record[1] = target.now
         for c, spl in ratios.items():
             target.children[c]._position *= spl
-        return bool(ratios)
 
 
 class CloseDead(Algo):

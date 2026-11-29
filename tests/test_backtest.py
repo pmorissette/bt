@@ -366,6 +366,27 @@ def test_split_is_applied_on_dates_the_stack_skips(nested_stack, nested_strategy
     assert actual["a"].position == pytest.approx(expected["a"].position)
 
 
+@pytest.mark.parametrize("ratio", [np.inf, 2.0])
+def test_corporate_actions_validates_a_purchase_after_the_date_hook(ratio):
+    dates = pd.date_range("2024-06-03", periods=2)
+    prices = pd.DataFrame({"a": 10.0}, index=dates)
+    dividends = pd.DataFrame({"a": [0.5]}, index=dates[:1])
+    splits = pd.DataFrame({"a": [ratio]}, index=dates[:1])
+    actions = bt.algos.CorporateActions(dividends, splits)
+    strategy = bt.Strategy("s", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance(), actions])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000, progress_bar=False)
+    if np.isinf(ratio):
+        with pytest.raises(ValueError, match="split ratio must be finite"):
+            backtest.run()
+        assert backtest.strategy.capital == 0
+    else:
+        backtest.run()
+        assert backtest.strategy.capital == 50
+        assert backtest.strategy.value == 1050
+    # The purchase was executed at the post-split price before the action ran.
+    assert backtest.strategy["a"].position == 100
+
+
 def test_corporate_actions_applies_each_split_once():
     dates = pd.date_range("2024-06-03", periods=4)
     prices = pd.DataFrame({"a": [10.0, 10.0, 5.0, 5.0]}, index=dates)
