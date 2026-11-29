@@ -2386,6 +2386,7 @@ law, Almgren-Chriss, etc.). Commissions / spread / fees are absorbed
 into the model’s linear term where applicable.</p>
 <p>For nonzero trades, volume and volatility must be finite and
 non-negative. Zero volume remains an explicit zero-cost observation.
+Costs use the magnitude of the price, so a negative price still costs.
 Subclasses implement <code class="docutils literal notranslate"><span class="pre">cost(q,</span> <span class="pre">p,</span> <span class="pre">V,</span> <span class="pre">sigma)</span> <span class="pre">-&gt;</span> <span class="pre">float</span></code>.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.core.CostModel.cost">
