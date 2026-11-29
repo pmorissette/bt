@@ -673,7 +673,7 @@ class SelectN(Algo):
         stat = target.temp["stat"].dropna()
         if self.filter_selected and "selected" in target.temp:
             stat = stat.loc[stat.index.intersection(target.temp["selected"])]
-        stat.sort_values(ascending=self.ascending, inplace=True)
+        stat = stat.sort_values(ascending=self.ascending)
 
         # handle percent n
         keep_n = self.n

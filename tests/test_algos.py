@@ -3039,6 +3039,27 @@ def test_select_n():
     assert len(selected) == 0
 
 
+def test_select_n_sorts_without_inplace():
+    # pandas 3.1 deprecates sort_values(inplace=True), and pandas 4 removes the keyword
+    algo = algos.SelectN(n=1, sort_descending=True)
+
+    s = bt.Strategy("s")
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=100.0)
+    data.loc[dts[2], "c1"] = 105
+    data.loc[dts[2], "c2"] = 95
+
+    s.setup(data)
+    s.update(dts[2])
+    s.temp["stat"] = data.calc_total_return()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        assert algo(s)
+    assert s.temp["selected"] == ["c1"]
+
+
 def test_select_n_perc():
     algo = algos.SelectN(n=0.5, sort_descending=True)
 
