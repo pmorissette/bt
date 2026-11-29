@@ -2459,6 +2459,7 @@ class CostModel:
 
     For nonzero trades, volume and volatility must be finite and
     non-negative. Zero volume remains an explicit zero-cost observation.
+    Costs use the magnitude of the price, so a negative price still costs.
     Subclasses implement ``cost(q, p, V, sigma) -> float``.
     """
 
@@ -2505,7 +2506,7 @@ class SqrtCostModel(CostModel):
         self._validate_inputs(V, sigma)
         if V == 0.0:
             return 0.0
-        return (2.0 / 3.0) * self.Y * sigma * abs_q * (abs_q / V) ** 0.5 * p
+        return (2.0 / 3.0) * self.Y * sigma * abs_q * (abs_q / V) ** 0.5 * abs(p)
 
 
 class AlmgrenChrissCostModel(CostModel):
@@ -2548,4 +2549,4 @@ class AlmgrenChrissCostModel(CostModel):
         if V == 0.0:
             return 0.0
         part = abs_q / V
-        return ((0.5 * self.alpha + self.beta) * sigma * part + self.epsilon) * abs_q * p
+        return ((0.5 * self.alpha + self.beta) * sigma * part + self.epsilon) * abs_q * abs(p)
