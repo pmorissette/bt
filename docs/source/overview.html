@@ -2327,6 +2327,10 @@ simple function may also be used if no state preservation is necessary.</p>
 failure is encountered.</p>
 <p>The purpose of an AlgoStack is to group a logic set of Algos together. Each
 Algo in the stack is run. Execution stops if one Algo returns False.</p>
+<p>Before valuation on a new date, hooks run in membership order for a stored
+tuple, list, or one-dimensional NumPy array of Algos of those exact types.
+A stack with custom attribute lookup or other storage can implement its
+own _on_new_date(target).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>algos</strong> (<em>*</em>) – List of algos.</p>
