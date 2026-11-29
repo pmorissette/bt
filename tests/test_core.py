@@ -6120,6 +6120,16 @@ def test_cost_models_zero_quantity_does_not_require_market_inputs(cost_model_typ
     assert cost_model_type().cost(0.0, 50.0, np.nan, np.nan) == 0.0
 
 
+@pytest.mark.parametrize("cost_model_type", [SqrtCostModel, AlmgrenChrissCostModel])
+def test_cost_models_charge_negative_prices(cost_model_type):
+    """A negative price (e.g. a futures contract) must not turn the cost into a rebate."""
+    cm = cost_model_type()
+    args = (1_000_000.0, 0.02)
+    cost = cm.cost(1000.0, -37.0, *args)
+    assert cost > 0.0
+    assert cost == cm.cost(1000.0, 37.0, *args)
+
+
 def test_almgren_chriss_cost_model_sign_invariance():
     cm = AlmgrenChrissCostModel()
     args = (100.0, 1_000_000.0, 0.02)
