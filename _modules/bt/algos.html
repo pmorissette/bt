@@ -2486,28 +2486,41 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">splits</span> <span class="o">=</span> <span class="n">splits</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mf">1.0</span><span class="p">)</span>
         <span class="c1"># The last date each strategy had its splits applied, so that a date's</span>
         <span class="c1"># splits are applied once.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span> <span class="o">=</span> <span class="p">[]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_split_record</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="c1"># Older saved backtests stored these dates in a dict keyed by strategy.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span> <span class="o">=</span> <span class="p">[[</span><span class="n">owner</span><span class="p">,</span> <span class="n">date</span><span class="p">]</span> <span class="k">for</span> <span class="n">owner</span><span class="p">,</span> <span class="n">date</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="o">.</span><span class="n">items</span><span class="p">()]</span>
+        <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">record</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">is</span> <span class="n">target</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">record</span>
+        <span class="k">return</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_on_new_date</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="c1"># The target has moved to a new date and is about to value its</span>
         <span class="c1"># positions at that date's prices, which is the value the bankruptcy</span>
         <span class="c1"># check uses. Split the positions first.</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="p">)</span> <span class="o">!=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">:</span>
+        <span class="n">record</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_record</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">:</span>
             <span class="n">ratios</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ratios</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">ratios</span><span class="p">:</span>
                 <span class="c1"># As in __call__, check the dividends before a split changes portfolio state.</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_dividend_row</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">record</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="c1"># In a Strategy's stack, the splits were applied when the target moved to this date.</span>
-        <span class="n">ratios</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ratios</span><span class="p">(</span><span class="n">target</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="p">)</span> <span class="o">!=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">else</span> <span class="p">{}</span>
+        <span class="c1"># Earlier Algos may have bought securities since the pre-valuation check.</span>
+        <span class="n">ratios</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ratios</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
         <span class="c1"># Check both action sets before the first split can change portfolio state.</span>
         <span class="n">dividend_row</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dividend_row</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
 
         <span class="c1"># A split changes positions without a transaction, so invalidate cached tree values.</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">):</span>
-            <span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">stale</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">record</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_record</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">record</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">ratios</span><span class="p">:</span>
+                <span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">stale</span> <span class="o">=</span> <span class="kc">True</span>
 
         <span class="c1"># adjust capital due to dividends</span>
         <span class="k">if</span> <span class="n">dividend_row</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -2524,6 +2537,9 @@ window.runMermaid = runMermaid;</script>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_row</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">actions</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="n">row</span> <span class="o">=</span> <span class="n">actions</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
+        <span class="n">blocks</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">actions</span><span class="o">.</span><span class="n">_mgr</span><span class="p">,</span> <span class="s2">"blocks"</span><span class="p">,</span> <span class="p">())</span> <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="k">else</span> <span class="p">()</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">blocks</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">blocks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">dtype</span> <span class="o">==</span> <span class="n">row</span><span class="o">.</span><span class="n">dtype</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">row</span>
         <span class="c1"># Mixed-dtype rows can promote scalars and change position arithmetic.</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">actions</span><span class="o">.</span><span class="n">dtypes</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="n">row</span> <span class="o">=</span> <span class="p">{</span><span class="n">c</span><span class="p">:</span> <span class="n">actions</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">c</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">actions</span><span class="o">.</span><span class="n">columns</span><span class="p">}</span>
@@ -2552,12 +2568,14 @@ window.runMermaid = runMermaid;</script>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Corporate action dividend must be finite"</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">dividend_row</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_split</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_split</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
         <span class="c1"># Record the date so that its splits are not applied again.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
+        <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="o">.</span><span class="n">append</span><span class="p">([</span><span class="n">target</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">record</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
         <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">spl</span> <span class="ow">in</span> <span class="n">ratios</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">_position</span> <span class="o">*=</span> <span class="n">spl</span>
-        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">ratios</span><span class="p">)</span></div>
+            <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">_position</span> <span class="o">*=</span> <span class="n">spl</span></div>
 
 
 
