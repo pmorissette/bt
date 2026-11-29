@@ -1947,6 +1947,9 @@ class CorporateActions(Algo):
 
     def _row(self, actions, target):
         row = actions.loc[target.now]
+        blocks = getattr(actions._mgr, "blocks", ()) if type(actions) is pd.DataFrame else ()
+        if len(blocks) == 1 and blocks[0].dtype == row.dtype:
+            return row
         # Mixed-dtype rows can promote scalars and change position arithmetic.
         if not actions.dtypes.eq(row.dtype).all():
             row = {c: actions.loc[target.now, c] for c in target.children if c in actions.columns}
