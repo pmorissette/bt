@@ -396,12 +396,109 @@ class _StackWithoutInit(bt.AlgoStack):
         return all(algo(target) for algo in self.algos)
 
 
-@pytest.mark.parametrize("stack", ["callable", "no_init"])
+class _SlottedStack(_StackWithoutInit):
+    __slots__ = ("algos",)
+
+
+class _ScheduledHookStack(bt.AlgoStack):
+    def __init__(self):
+        super().__init__()
+        self.pending_hooks = []
+
+    @property
+    def _on_new_date(self):
+        return self.pending_hooks.pop(0) if self.pending_hooks else self.hold
+
+    def hold(self, target):
+        pass
+
+    def __call__(self, target):
+        # After the opening trade, hold on day two and mark the split on day three.
+        self.pending_hooks = [self.hold, super()._on_new_date]
+        return super().__call__(target)
+
+
+class _StackSkippingFirst(bt.AlgoStack):
+    def __getattribute__(self, name):
+        value = super().__getattribute__(name)
+        return value[1:] if name == "algos" else value
+
+
+@pytest.mark.parametrize("hidden", [False, True], ids=["removed", "custom-lookup"])
+def test_inactive_split_action_does_not_change_holdings(hidden):
+    dates = pd.bdate_range("2024-06-03", periods=4)
+    prices = pd.DataFrame({"a": 10.0}, index=dates)
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[2:3])
+    trades = (bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1), bt.algos.Rebalance())
+    action = bt.algos.CorporateActions(pd.DataFrame(), splits)
+    strategy = bt.Strategy("s", [action, *trades])
+    if hidden:
+        strategy.stack = _StackSkippingFirst(action, *trades)
+    else:
+        strategy.stack.algos = trades
+    backtest = bt.Backtest(strategy, prices, initial_capital=1_000, progress_bar=False)
+    backtest.run()
+
+    assert (backtest.strategy.values == 1_000).all()
+    assert backtest.strategy["a"].position == 100
+
+
+@pytest.mark.parametrize("membership", ["inserted", "subclass", "list", "array", "scheduled"])
+def test_nested_split_action_precedes_valuation(membership):
+    dates = pd.bdate_range("2024-06-03", periods=4)
+    prices = pd.DataFrame({"a": [2.0, 2.0, 20.0, 20.0]}, index=dates)
+    splits = pd.DataFrame({"a": [0.1]}, index=dates[2:3])
+    action = bt.algos.CorporateActions(pd.DataFrame(), splits)
+    stack_type = {"subclass": _SlottedStack, "scheduled": _ScheduledHookStack}.get(membership, bt.AlgoStack)
+    actions = stack_type()
+    strategy = bt.Strategy("s", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=-0.15), bt.algos.Rebalance(), actions])
+    # RunOnce skips the nested stack on the split date, but the carried short must already be adjusted.
+    actions.algos = {"list": [action], "array": np.array([action], dtype=object)}.get(membership, (action,))
+    backtest = bt.Backtest(strategy, prices, initial_capital=1_000, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    assert not backtest.strategy.bankrupt
+    assert (backtest.strategy.values == 1_000).all()
+    assert backtest.strategy.capital == pytest.approx(1_150)
+    assert backtest.strategy["a"].position == pytest.approx(-7.5)
+
+
+class _TupleLikeType(type):
+    # Equal types can have different iteration semantics.
+    def __eq__(cls, other):
+        return cls is other or other is tuple
+
+    __hash__ = type.__hash__
+
+
+class _PendingAlgos(metaclass=_TupleLikeType):
+    def __init__(self, algos):
+        self.remaining = iter(algos)
+
+    def __iter__(self):
+        # Even a fresh generator can drain the same queue of pending trades.
+        yield from self.remaining
+
+
+class _BatchStack(_StackWithoutInit):
+    def __init__(self, *algos):
+        self.batches = [algos]
+
+    @property
+    def algos(self):
+        return self.batches.pop(0) if self.batches else ()
+
+
+@pytest.mark.parametrize("stack", ["callable", "no_init", "pending", "batch"])
 def test_new_date_hook_tolerates_a_replaced_stack(stack):
     dates = pd.date_range("2024-06-03", periods=3)
     algos = [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()]
     s = bt.Strategy("s")
     s.stack = (lambda target: all(algo(target) for algo in algos)) if stack == "callable" else _StackWithoutInit(*algos)
+    if stack == "pending":
+        s.stack.algos = _PendingAlgos(algos)
+    elif stack == "batch":
+        s.stack = _BatchStack(*algos)
     backtest = bt.Backtest(s, pd.DataFrame({"a": [10.0, 11.0, 12.0]}, index=dates), integer_positions=False, progress_bar=False)
     backtest.run()
 

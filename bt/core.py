@@ -4,6 +4,8 @@ Contains the core building blocks of the framework.
 
 import math
 from copy import deepcopy
+from inspect import getattr_static
+from types import MemberDescriptorType
 
 import cython as cy
 import numpy as np
@@ -2307,6 +2309,11 @@ class AlgoStack(Algo):
     The purpose of an AlgoStack is to group a logic set of Algos together. Each
     Algo in the stack is run. Execution stops if one Algo returns False.
 
+    Before valuation on a new date, hooks run in membership order for a stored
+    tuple, list, or one-dimensional NumPy array of Algos of those exact types.
+    A stack with custom attribute lookup or other storage can implement its
+    own _on_new_date(target).
+
     Args:
         * algos (list): List of algos.
 
@@ -2316,14 +2323,27 @@ class AlgoStack(Algo):
         super().__init__()
         self.algos = algos
         self.check_run_always = any(hasattr(x, "run_always") for x in self.algos)
-        self._new_date_algos = tuple(x for x in self.algos if hasattr(x, "_on_new_date"))
 
     def _on_new_date(self, target):
-        # The target has moved to a new date and not yet valued its children.
-        # Every Algo that acts on this is called, whether or not the stack
-        # would reach it when it runs. A subclass may skip AlgoStack.__init__.
-        for algo in getattr(self, "_new_date_algos", ()):
-            algo._on_new_date(target)
+        if type(self) is AlgoStack:
+            algos = getattr(self, "algos", ())
+        else:
+            # Looking up a computed attribute can dequeue trades before the stack runs.
+            if getattr_static(type(self), "__getattribute__") is not object.__getattribute__:
+                return
+            algos = getattr_static(self, "algos", ())
+            if type(algos) is MemberDescriptorType and algos is getattr_static(type(self), "algos", None):
+                try:
+                    algos = algos.__get__(self)
+                except AttributeError:  # An uninitialized slot has no members yet.
+                    return
+        storage = type(algos)
+        if storage is tuple or storage is list or (storage is np.ndarray and algos.ndim == 1):
+            missing = object()
+            for algo in algos:
+                hook = getattr(algo, "_on_new_date", missing)
+                if hook is not missing:
+                    hook(target)
 
     def __call__(self, target):
         # normal running mode
