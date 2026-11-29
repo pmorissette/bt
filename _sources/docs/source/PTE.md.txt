@@ -141,10 +141,7 @@ res_PTE = bt.run(backtest)
 fig, ax = plt.subplots(nrows=1,ncols=1)
 res_target.get_security_weights().plot(ax=ax)
 
-realized_weights_df = res_PTE.get_security_weights()
-realized_weights_df['PTE foo'] = realized_weights_df['foo']
-realized_weights_df['PTE bar'] = realized_weights_df['bar']
-realized_weights_df = realized_weights_df.loc[:,['PTE foo', 'PTE bar']]
+realized_weights_df = res_PTE.get_security_weights()[['foo', 'bar']].add_prefix('PTE ')
 realized_weights_df.plot(ax=ax)
 
 ax.set_title('Target Weights vs PTE Weights')
@@ -296,14 +293,11 @@ Name: Date, dtype: datetime64[ns]
 
 ```python
 fig, ax = plt.subplots(nrows=1,ncols=1)
-np.sum(np.abs(trc_target.values - trc_PTE.values))
-    #.abs().sum(axis=1).plot()
-
-ax.set_title('Total Risk')
+ax.set_title('Difference in volatility contributions')
 ax.plot(
     trc_target.index,
     np.sum(np.abs(trc_target.values - trc_PTE.values),axis=1),
-    label='PTE'
+    label='Sum of absolute differences'
 )
 
 for i,dt in enumerate(dates_of_PTE_transactions):
@@ -312,6 +306,7 @@ for i,dt in enumerate(dates_of_PTE_transactions):
     else:
         ax.axvline(x=dt,color='red')
 
+fig.autofmt_xdate()
 ax.legend();
 
 ```
@@ -319,12 +314,12 @@ ax.legend();
 ```{image} _static/PTE_19_0.png
 ---
 class: pynb
-width: 397px
-height: 266px
+width: 391px
+height: 262px
 ---
 ```
 
-We can see the Predicted Tracking Error of the PTE Strategy with each transaction marked.
+The curve sums the absolute differences between the two portfolios’ per-security volatility contributions. Red lines mark PTE strategy transactions. The 1% rebalance threshold applies to predicted tracking error, which measures the volatility of active returns.
 
 ```python
 

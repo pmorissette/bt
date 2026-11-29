@@ -2589,10 +2589,7 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">nrows</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">ncols</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 <span class="n">res_target</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">)</span>
 
-<span class="n">realized_weights_df</span> <span class="o">=</span> <span class="n">res_PTE</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span>
-<span class="n">realized_weights_df</span><span class="p">[</span><span class="s1">'PTE foo'</span><span class="p">]</span> <span class="o">=</span> <span class="n">realized_weights_df</span><span class="p">[</span><span class="s1">'foo'</span><span class="p">]</span>
-<span class="n">realized_weights_df</span><span class="p">[</span><span class="s1">'PTE bar'</span><span class="p">]</span> <span class="o">=</span> <span class="n">realized_weights_df</span><span class="p">[</span><span class="s1">'bar'</span><span class="p">]</span>
-<span class="n">realized_weights_df</span> <span class="o">=</span> <span class="n">realized_weights_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,[</span><span class="s1">'PTE foo'</span><span class="p">,</span> <span class="s1">'PTE bar'</span><span class="p">]]</span>
+<span class="n">realized_weights_df</span> <span class="o">=</span> <span class="n">res_PTE</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()[[</span><span class="s1">'foo'</span><span class="p">,</span> <span class="s1">'bar'</span><span class="p">]]</span><span class="o">.</span><span class="n">add_prefix</span><span class="p">(</span><span class="s1">'PTE '</span><span class="p">)</span>
 <span class="n">realized_weights_df</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">)</span>
 
 <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s1">'Target Weights vs PTE Weights'</span><span class="p">)</span>
@@ -2706,14 +2703,11 @@ Name: Date, dtype: datetime64[ns]
 </pre></div>
 </div>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">nrows</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">ncols</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-<span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">trc_target</span><span class="o">.</span><span class="n">values</span> <span class="o">-</span> <span class="n">trc_PTE</span><span class="o">.</span><span class="n">values</span><span class="p">))</span>
-    <span class="c1">#.abs().sum(axis=1).plot()</span>
-
-<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s1">'Total Risk'</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s1">'Difference in volatility contributions'</span><span class="p">)</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span>
     <span class="n">trc_target</span><span class="o">.</span><span class="n">index</span><span class="p">,</span>
     <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">trc_target</span><span class="o">.</span><span class="n">values</span> <span class="o">-</span> <span class="n">trc_PTE</span><span class="o">.</span><span class="n">values</span><span class="p">),</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
-    <span class="n">label</span><span class="o">=</span><span class="s1">'PTE'</span>
+    <span class="n">label</span><span class="o">=</span><span class="s1">'Sum of absolute differences'</span>
 <span class="p">)</span>
 
 <span class="k">for</span> <span class="n">i</span><span class="p">,</span><span class="n">dt</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">dates_of_PTE_transactions</span><span class="p">):</span>
@@ -2722,13 +2716,14 @@ Name: Date, dtype: datetime64[ns]
     <span class="k">else</span><span class="p">:</span>
         <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="n">dt</span><span class="p">,</span><span class="n">color</span><span class="o">=</span><span class="s1">'red'</span><span class="p">)</span>
 
+<span class="n">fig</span><span class="o">.</span><span class="n">autofmt_xdate</span><span class="p">()</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">();</span>
 
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/PTE_19_0.png"><img alt="../../_images/PTE_19_0.png" class="pynb" src="../../_images/PTE_19_0.png" style="width: 397px; height: 266px;" />
+<a class="pynb reference internal image-reference" href="../../_images/PTE_19_0.png"><img alt="../../_images/PTE_19_0.png" class="pynb" src="../../_images/PTE_19_0.png" style="width: 391px; height: 262px;" />
 </a>
-<p>We can see the Predicted Tracking Error of the PTE Strategy with each transaction marked.</p>
+<p>The curve sums the absolute differences between the two portfolios’ per-security volatility contributions. Red lines mark PTE strategy transactions. The 1% rebalance threshold applies to predicted tracking error, which measures the volatility of active returns.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span>
 </pre></div>
 </div>
