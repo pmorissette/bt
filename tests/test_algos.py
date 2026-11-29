@@ -6056,6 +6056,46 @@ def test_corporate_actions_rejects_nonfinite_before_mutation(action, amount, dty
     assert pickle.dumps(root) == before
 
 
+def test_shared_corporate_action_tracks_each_strategy_by_identity():
+    class EqualStrategy(bt.Strategy):
+        def __eq__(self, other):
+            return isinstance(other, EqualStrategy)
+
+    date = pd.Timestamp("2024-06-03")
+    prices = pd.DataFrame({"a": [10.0]}, index=[date])
+    action = algos.CorporateActions(pd.DataFrame(), pd.DataFrame({"a": [2.0]}, index=[date]))
+    targets = [EqualStrategy("first", children=["a"]), EqualStrategy("second", children=["a"])]
+    for target in targets:
+        target.setup(prices)
+        target.adjust(1000)
+        target.update(date)
+        target.allocate(100.0, "a")
+        assert action(target)
+
+    # Returning to the first strategy must not repeat its split.
+    assert action(targets[0])
+    assert [target["a"].position for target in targets] == [20, 20]
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
+def test_corporate_actions_preserves_completed_split_after_pickle(legacy):
+    date = pd.Timestamp("2024-06-03")
+    target = bt.Strategy("book", children=["a"])
+    target.setup(pd.DataFrame({"a": [10.0]}, index=[date]))
+    target.adjust(1000)
+    target.update(date)
+    target.allocate(100.0, "a")
+    action = algos.CorporateActions(pd.DataFrame(), pd.DataFrame({"a": [2.0]}, index=[date]))
+    assert action(target)
+
+    if legacy:
+        # Earlier releases serialized completion as a dictionary keyed by the strategy.
+        action._split_dates = {target: date}
+    restored_action, restored_target = pickle.loads(pickle.dumps((action, target)))
+    assert restored_action(restored_target)
+    assert restored_target["a"].position == 20
+
+
 def test_corporate_actions_reads_each_action_row_once():
     class LocCountingFrame(pd.DataFrame):
         _metadata: ClassVar[list[str]] = ["loc_accesses"]
