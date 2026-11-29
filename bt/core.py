@@ -2325,15 +2325,18 @@ class AlgoStack(Algo):
         self.check_run_always = any(hasattr(x, "run_always") for x in self.algos)
 
     def _on_new_date(self, target):
-        # Looking up a computed attribute can dequeue trades before the stack runs.
-        if getattr_static(type(self), "__getattribute__") is not object.__getattribute__:
-            return
-        algos = getattr_static(self, "algos", ())
-        if type(algos) is MemberDescriptorType and algos is getattr_static(type(self), "algos", None):
-            try:
-                algos = algos.__get__(self)
-            except AttributeError:  # An uninitialized slot has no members yet.
+        if type(self) is AlgoStack:
+            algos = getattr(self, "algos", ())
+        else:
+            # Looking up a computed attribute can dequeue trades before the stack runs.
+            if getattr_static(type(self), "__getattribute__") is not object.__getattribute__:
                 return
+            algos = getattr_static(self, "algos", ())
+            if type(algos) is MemberDescriptorType and algos is getattr_static(type(self), "algos", None):
+                try:
+                    algos = algos.__get__(self)
+                except AttributeError:  # An uninitialized slot has no members yet.
+                    return
         storage = type(algos)
         if storage is tuple or storage is list or (storage is np.ndarray and algos.ndim == 1):
             missing = object()
