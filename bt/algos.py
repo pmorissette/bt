@@ -2275,25 +2275,18 @@ class RebalanceOverTime(Algo):
 
 class Require(Algo):
     """
-    Flow control Algo.
+    Apply a predicate to an entry in ``target.temp`` to control the Algo stack.
 
-    This algo returns the value of a predicate
-    on an temp entry. Useful for controlling
-    flow.
+    For example, to continue only when at least one security is selected::
 
-    For example, we might want to make sure we have some items selected.
-    We could pass a lambda function that checks the len of 'selected':
-
-        pred=lambda x: len(x) == 0
-        item='selected'
+        Require(pred=lambda selected: len(selected) > 0, item="selected")
 
     Args:
-        * pred (Algo): Function that returns a Bool given the strategy. This
-          is the definition of an Algo. However, this is typically used
-          with a simple lambda function.
-        * item (str): An item within temp.
-        * if_none (bool): Result if the item required is not in temp or if it's
-          value if None
+        pred (callable): Function that takes the value of ``target.temp[item]``
+          and returns a boolean.
+        item (str): Key to look up in ``target.temp``.
+        if_none (bool): Result to return without calling ``pred`` when the key
+          is missing or its value is ``None``.
 
     """
 
