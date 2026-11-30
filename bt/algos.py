@@ -2674,17 +2674,21 @@ class ReplayTransactions(Algo):
     The selected batch is validated before dispatch so an invalid target,
     actionable quantity, or required custom price cannot partially replay it.
 
-    Note that this allows the timestamps and prices of the reported transactions
-    to be completely arbitrary, so while the strategy may track performance
-    on a daily basis, it will accurately account for the actual PNL of
-    the trades based on where they actually traded, and the bidofferpaid
-    attribute on the strategy will capture the "slippage" as measured
-    against the daily prices.
+    Pass the blotter under its name in ``Backtest(additional_data=...)``.
+    For fills at explicit prices, include ``"bidoffer": {}`` in the additional
+    data to enable bid/offer tracking, or supply a spread DataFrame under that
+    key if you have quoted spreads. A fill with price ``None`` uses market-price
+    execution, including any configured spread. For a mix of explicit and market
+    prices, construct the price column with ``pd.array(prices, dtype=object)``
+    to preserve Python ``None`` values.
+
+    Each call processes fills after the previous market bar through the current
+    bar. To replay the entire blotter, run this Algo on every bar before any
+    scheduling Algo that could skip it.
 
     Args:
-        * transactions (str): name of a MultiIndex dataframe with format
-          Date, Security | quantity, price.
-          Note this schema follows the output of backtest.Result.get_transactions
+        * transactions (str): key for the blotter, indexed by Date and Security
+          with quantity and price columns, as returned by Result.get_transactions.
 
     """
 
@@ -2727,9 +2731,21 @@ class SimulateRFQTransactions(Algo):
     Returned batches are validated before dispatch so an invalid target,
     actionable quantity, or required custom price cannot partially execute them.
 
+    Pass the requests under their name in ``Backtest(additional_data=...)``.
+    Each call sends the model requests dated after the previous market bar
+    through the current bar. Run this Algo on every bar to process all requests.
+    For fills at explicit prices, include ``"bidoffer": {}`` in the additional
+    data to enable bid/offer tracking, or supply a spread DataFrame under that
+    key if you have quoted spreads. A returned price of ``None`` works
+    without bid/offer tracking. When returning both explicit prices and market
+    fills, construct the price column with ``pd.array(prices, dtype=object)``
+    to preserve Python ``None`` values.
+
     Args:
-        * rfqs (str): name of a dataframe with columns
-          Date, Security | quantity, and additional columns as required by model
+        * rfqs (str): key for the request DataFrame. Put Date in the index so
+          the Algo can select requests by time. For example, use
+          ``requests.set_index(["Date", "Security"])`` and keep quantity and
+          any other fields the model needs as columns.
         * model (object): a function/callable object with arguments
                 - rfqs : data frame of rfqs to respond to
                 - target : the strategy object, for access to position and value data
