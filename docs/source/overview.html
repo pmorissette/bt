@@ -507,17 +507,20 @@ Securities may be existing children, lazily declared children, or available
 columns in the target’s market-data universe.
 The selected batch is validated before dispatch so an invalid target,
 actionable quantity, or required custom price cannot partially replay it.</p>
-<p>Note that this allows the timestamps and prices of the reported transactions
-to be completely arbitrary, so while the strategy may track performance
-on a daily basis, it will accurately account for the actual PNL of
-the trades based on where they actually traded, and the bidofferpaid
-attribute on the strategy will capture the “slippage” as measured
-against the daily prices.</p>
+<p>Pass the blotter under its name in <code class="docutils literal notranslate"><span class="pre">Backtest(additional_data=...)</span></code>.
+For fills at explicit prices, include <code class="docutils literal notranslate"><span class="pre">&quot;bidoffer&quot;:</span> <span class="pre">{}</span></code> in the additional
+data to enable bid/offer tracking, or supply a spread DataFrame under that
+key if you have quoted spreads. A fill with price <code class="docutils literal notranslate"><span class="pre">None</span></code> uses market-price
+execution, including any configured spread. For a mix of explicit and market
+prices, construct the price column with <code class="docutils literal notranslate"><span class="pre">pd.array(prices,</span> <span class="pre">dtype=object)</span></code>
+to preserve Python <code class="docutils literal notranslate"><span class="pre">None</span></code> values.</p>
+<p>Each call processes fills after the previous market bar through the current
+bar. To replay the entire blotter, run this Algo on every bar before any
+scheduling Algo that could skip it.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>transactions</strong> (<em>*</em>) – name of a MultiIndex dataframe with format
-Date, Security | quantity, price.
-Note this schema follows the output of backtest.Result.get_transactions</p>
+<dd class="field-odd"><p><strong>transactions</strong> (<em>*</em>) – key for the blotter, indexed by Date and Security
+with quantity and price columns, as returned by Result.get_transactions.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1272,11 +1275,22 @@ Transaction securities may be existing children, lazily declared children, or
 available columns in the target’s market-data universe.
 Returned batches are validated before dispatch so an invalid target,
 actionable quantity, or required custom price cannot partially execute them.</p>
+<p>Pass the requests under their name in <code class="docutils literal notranslate"><span class="pre">Backtest(additional_data=...)</span></code>.
+Each call sends the model requests dated after the previous market bar
+through the current bar. Run this Algo on every bar to process all requests.
+For fills at explicit prices, include <code class="docutils literal notranslate"><span class="pre">&quot;bidoffer&quot;:</span> <span class="pre">{}</span></code> in the additional
+data to enable bid/offer tracking, or supply a spread DataFrame under that
+key if you have quoted spreads. A returned price of <code class="docutils literal notranslate"><span class="pre">None</span></code> works
+without bid/offer tracking. When returning both explicit prices and market
+fills, construct the price column with <code class="docutils literal notranslate"><span class="pre">pd.array(prices,</span> <span class="pre">dtype=object)</span></code>
+to preserve Python <code class="docutils literal notranslate"><span class="pre">None</span></code> values.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>rfqs</strong> (<em>*</em>) – name of a dataframe with columns
-Date, Security | quantity, and additional columns as required by model</p></li>
+<li><p><strong>rfqs</strong> (<em>*</em>) – key for the request DataFrame. Put Date in the index so
+the Algo can select requests by time. For example, use
+<code class="docutils literal notranslate"><span class="pre">requests.set_index([&quot;Date&quot;,</span> <span class="pre">&quot;Security&quot;])</span></code> and keep quantity and
+any other fields the model needs as columns.</p></li>
 <li><p><strong>model</strong> (<em>*</em>) – <dl class="simple">
 <dt>a function/callable object with arguments</dt><dd><ul>
 <li><p>rfqs : data frame of rfqs to respond to</p></li>

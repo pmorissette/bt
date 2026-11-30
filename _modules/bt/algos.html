@@ -3300,17 +3300,21 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    The selected batch is validated before dispatch so an invalid target,</span>
 <span class="sd">    actionable quantity, or required custom price cannot partially replay it.</span>
 
-<span class="sd">    Note that this allows the timestamps and prices of the reported transactions</span>
-<span class="sd">    to be completely arbitrary, so while the strategy may track performance</span>
-<span class="sd">    on a daily basis, it will accurately account for the actual PNL of</span>
-<span class="sd">    the trades based on where they actually traded, and the bidofferpaid</span>
-<span class="sd">    attribute on the strategy will capture the "slippage" as measured</span>
-<span class="sd">    against the daily prices.</span>
+<span class="sd">    Pass the blotter under its name in ``Backtest(additional_data=...)``.</span>
+<span class="sd">    For fills at explicit prices, include ``"bidoffer": {}`` in the additional</span>
+<span class="sd">    data to enable bid/offer tracking, or supply a spread DataFrame under that</span>
+<span class="sd">    key if you have quoted spreads. A fill with price ``None`` uses market-price</span>
+<span class="sd">    execution, including any configured spread. For a mix of explicit and market</span>
+<span class="sd">    prices, construct the price column with ``pd.array(prices, dtype=object)``</span>
+<span class="sd">    to preserve Python ``None`` values.</span>
+
+<span class="sd">    Each call processes fills after the previous market bar through the current</span>
+<span class="sd">    bar. To replay the entire blotter, run this Algo on every bar before any</span>
+<span class="sd">    scheduling Algo that could skip it.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        * transactions (str): name of a MultiIndex dataframe with format</span>
-<span class="sd">          Date, Security | quantity, price.</span>
-<span class="sd">          Note this schema follows the output of backtest.Result.get_transactions</span>
+<span class="sd">        * transactions (str): key for the blotter, indexed by Date and Security</span>
+<span class="sd">          with quantity and price columns, as returned by Result.get_transactions.</span>
 
 <span class="sd">    """</span>
 
@@ -3356,9 +3360,21 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Returned batches are validated before dispatch so an invalid target,</span>
 <span class="sd">    actionable quantity, or required custom price cannot partially execute them.</span>
 
+<span class="sd">    Pass the requests under their name in ``Backtest(additional_data=...)``.</span>
+<span class="sd">    Each call sends the model requests dated after the previous market bar</span>
+<span class="sd">    through the current bar. Run this Algo on every bar to process all requests.</span>
+<span class="sd">    For fills at explicit prices, include ``"bidoffer": {}`` in the additional</span>
+<span class="sd">    data to enable bid/offer tracking, or supply a spread DataFrame under that</span>
+<span class="sd">    key if you have quoted spreads. A returned price of ``None`` works</span>
+<span class="sd">    without bid/offer tracking. When returning both explicit prices and market</span>
+<span class="sd">    fills, construct the price column with ``pd.array(prices, dtype=object)``</span>
+<span class="sd">    to preserve Python ``None`` values.</span>
+
 <span class="sd">    Args:</span>
-<span class="sd">        * rfqs (str): name of a dataframe with columns</span>
-<span class="sd">          Date, Security | quantity, and additional columns as required by model</span>
+<span class="sd">        * rfqs (str): key for the request DataFrame. Put Date in the index so</span>
+<span class="sd">          the Algo can select requests by time. For example, use</span>
+<span class="sd">          ``requests.set_index(["Date", "Security"])`` and keep quantity and</span>
+<span class="sd">          any other fields the model needs as columns.</span>
 <span class="sd">        * model (object): a function/callable object with arguments</span>
 <span class="sd">                - rfqs : data frame of rfqs to respond to</span>
 <span class="sd">                - target : the strategy object, for access to position and value data</span>
