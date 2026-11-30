@@ -1,5 +1,4 @@
 from copy import deepcopy
-from future.utils import iteritems
 from datetime import date
 import pandas as pd
 import numpy as np
@@ -54,7 +53,7 @@ class SetupPairsTrades( bt.Algo ):
             return True
 
         target.temp['weights'] = {}
-        for (sell,buy), signal in iteritems( target.temp['pairs'] ):
+        for (sell,buy), signal in target.temp['pairs'].items():
             trade_name = '%s_%s' % (buy,sell)
             if trade_name not in target.children:
                 trade = bt.Strategy( trade_name, deepcopy(self.trade_algos), children = [buy, sell], parent = target )
@@ -194,9 +193,10 @@ def make_data( n_assets=100, n_periods=100, start_date=date(2021,1,1), phi=0.5, 
     cov = corr * np.ones( (N,N) ) + (1-corr) * np.eye(N)
     noise = pd.DataFrame( np.random.multivariate_normal( np.zeros(N), cov, len(dts)), index = dts, columns = columns )
     # Generate an AR(1) process with parameter phi
-    eps = pd.DataFrame( np.random.multivariate_normal( np.zeros(N), np.eye(N), len(dts)), index = dts, columns=columns)
+    eps = np.random.multivariate_normal( np.zeros(N), np.eye(N), len(dts))
     alpha = 1 - phi
-    eps.values[1:] = eps.values[1:] / alpha # To cancel out the weighting that ewm puts on the noise term after x0
+    eps[1:] = eps[1:] / alpha # To cancel out the weighting that ewm puts on the noise term after x0
+    eps = pd.DataFrame( eps, index = dts, columns=columns)
     ar1 = eps.ewm(alpha=alpha, adjust=False).mean()
     ar1 *= np.sqrt(1.-phi**2) # Re-scale to unit variance, since the standard AR(1) process has variance sigma_eps/(1-phi^2)
     data = 100. + noise.cumsum()*np.sqrt(0.5) + ar1*np.sqrt(0.5)
