@@ -1262,6 +1262,16 @@ class StrategyBase(Node):
 
         # Keep position reads after all prices: history getters may refresh state.
         positions = _aggregate_security_history(self.securities, "positions")
+        if len(positions.columns) == 0:
+            securities = self._universe.columns
+            if isinstance(securities, pd.CategoricalIndex):
+                # Unused market categories must not become groups in a transaction report.
+                securities = securities.categories
+            index = pd.MultiIndex.from_arrays(
+                [self._universe.index[:0], securities[:0].to_flat_index()],
+                names=["Date", "Security"],
+            )
+            return pd.DataFrame(index=index, columns=["price", "quantity"], dtype=float)
         # trades are diff
         trades = positions.diff()
         # must adjust first row
