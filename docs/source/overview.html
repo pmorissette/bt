@@ -529,25 +529,19 @@ with quantity and price columns, as returned by Result.get_transactions.</p>
 <dt class="sig sig-object py" id="bt.algos.Require">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">Require</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pred</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">item</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">if_none</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#Require"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.Require" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
-<p>Flow control Algo.</p>
-<p>This algo returns the value of a predicate
-on an temp entry. Useful for controlling
-flow.</p>
-<p>For example, we might want to make sure we have some items selected.
-We could pass a lambda function that checks the len of ‘selected’:</p>
-<blockquote>
-<div><p>pred=lambda x: len(x) == 0
-item=’selected’</p>
-</div></blockquote>
+<p>Apply a predicate to an entry in <code class="docutils literal notranslate"><span class="pre">target.temp</span></code> to control the Algo stack.</p>
+<p>For example, to continue only when at least one security is selected:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">Require</span><span class="p">(</span><span class="n">pred</span><span class="o">=</span><span class="k">lambda</span> <span class="n">selected</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span> <span class="n">item</span><span class="o">=</span><span class="s2">"selected"</span><span class="p">)</span>
+</pre></div>
+</div>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>pred</strong> (<em>*</em>) – Function that returns a Bool given the strategy. This
-is the definition of an Algo. However, this is typically used
-with a simple lambda function.</p></li>
-<li><p><strong>item</strong> (<em>*</em>) – An item within temp.</p></li>
-<li><p><strong>if_none</strong> (<em>*</em>) – Result if the item required is not in temp or if it’s
-value if None</p></li>
+<li><p><strong>pred</strong> (<em>callable</em>) – Function that takes the value of <code class="docutils literal notranslate"><span class="pre">target.temp[item]</span></code>
+and returns a boolean.</p></li>
+<li><p><strong>item</strong> (<em>str</em>) – Key to look up in <code class="docutils literal notranslate"><span class="pre">target.temp</span></code>.</p></li>
+<li><p><strong>if_none</strong> (<em>bool</em>) – Result to return without calling <code class="docutils literal notranslate"><span class="pre">pred</span></code> when the key
+is missing or its value is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
 </ul>
 </dd>
 </dl>
@@ -646,7 +640,10 @@ don’t want to start trading until some amount of data has been built up</p>
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">RunAfterDays</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">days</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#RunAfterDays"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.RunAfterDays" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Returns True after a specific number of ‘warmup’ trading days have passed</p>
-<p>Repeated calls on the same date count as one trading day.</p>
+<p>Repeated calls on the same date count as one trading day.
+To count each daily bar during warmup and then trade monthly, place
+<code class="docutils literal notranslate"><span class="pre">RunAfterDays(5)</span></code> before <code class="docutils literal notranslate"><span class="pre">RunMonthly()</span></code> in the stack. With the
+monthly filter first, only dates that pass the filter count toward warmup.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>days</strong> (<em>*</em>) – Number of trading days to wait before starting</p>
