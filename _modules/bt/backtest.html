@@ -458,6 +458,11 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">bt</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_raise_if_incomplete</span><span class="p">(</span><span class="n">backtest</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="s2">"_run_incomplete"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Backtest </span><span class="si">{</span><span class="n">backtest</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> is incomplete. Create a new Backtest to run it again."</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="run">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.run">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="o">*</span><span class="n">backtests</span><span class="p">,</span> <span class="n">progress_bar</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
@@ -531,6 +536,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        RandomBenchmarkResult</span>
 
 <span class="sd">    """</span>
+    <span class="n">_raise_if_incomplete</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
+
     <span class="c1"># save name for future use</span>
     <span class="k">if</span> <span class="n">backtest</span><span class="o">.</span><span class="n">name</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">backtest</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"original"</span>
@@ -746,6 +753,7 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sweights</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">has_run</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_run_incomplete</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate_cost_model</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">volume</span><span class="p">,</span> <span class="n">volatility</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">volume</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">volatility</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -962,12 +970,14 @@ window.runMermaid = runMermaid;</script>
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Backtest.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Runs the Backtest.</span>
+<span class="sd">        Runs the Backtest. Create a new Backtest after an interrupted run.</span>
 <span class="sd">        """</span>
+        <span class="n">_raise_if_incomplete</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">has_run</span><span class="p">:</span>
             <span class="k">return</span>
 
-        <span class="c1"># set run flag to avoid running same test more than once</span>
+        <span class="c1"># Set the run flag before setup and clear the incomplete marker only after stats are ready.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_run_incomplete</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">has_run</span> <span class="o">=</span> <span class="kc">True</span>
 
         <span class="c1"># setup strategy</span>
@@ -1006,7 +1016,8 @@ window.runMermaid = runMermaid;</script>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_original_prices</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">strategy</span><span class="o">.</span><span class="n">prices</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_stat_prices</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compute_stat_prices</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stat_prices</span><span class="o">.</span><span class="n">calc_perf_stats</span><span class="p">()</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stat_prices</span><span class="o">.</span><span class="n">calc_perf_stats</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_run_incomplete</span> <span class="o">=</span> <span class="kc">False</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_compute_stat_prices</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -1165,6 +1176,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">backtests</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">backtest</span> <span class="ow">in</span> <span class="n">backtests</span><span class="p">:</span>
+            <span class="n">_raise_if_incomplete</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
         <span class="n">tmp</span> <span class="o">=</span> <span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="n">x</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">_stat_prices</span> <span class="k">if</span> <span class="n">x</span><span class="o">.</span><span class="n">_stat_prices</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">x</span><span class="o">.</span><span class="n">strategy</span><span class="o">.</span><span class="n">prices</span><span class="p">})</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">backtests</span><span class="p">]</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">tmp</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">backtest_list</span> <span class="o">=</span> <span class="n">backtests</span>
@@ -1440,6 +1453,7 @@ window.runMermaid = runMermaid;</script>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">normalizing_value</span><span class="p">,</span> <span class="o">*</span><span class="n">backtests</span><span class="p">):</span>
         <span class="k">for</span> <span class="n">backtest</span> <span class="ow">in</span> <span class="n">backtests</span><span class="p">:</span>
+            <span class="n">_raise_if_incomplete</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">backtest</span><span class="o">.</span><span class="n">strategy</span><span class="o">.</span><span class="n">fixed_income</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cannot apply RenormalizedFixedIncomeResult because backtest </span><span class="si">{</span><span class="n">backtest</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> is not on a fixed income strategy"</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">normalizing_value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
