@@ -3688,12 +3688,14 @@ def test_securitybase_allocate_large_fractional_amount(amount):
     assert capital - s._capital == pytest.approx(amount, rel=1e-15)
 
 
-def test_securitybase_allocate_large_integer_amount_does_not_overspend():
+@pytest.mark.parametrize("integer, position, fee, shares", [(True, 0, 0.0, 9765624), (True, -9765625, 20.0, 9765624), (False, -9765625, 20.0, 9765625)])
+def test_securitybase_allocate_large_amount_at_whole_share_boundary(integer, position, fee, shares):
     # 7e8 / 71.68 is exactly 9765625 shares, but that outlay rounds to an ulp above 7e8
     c1 = SecurityBase("c1")
     s = StrategyBase("p", [c1])
 
     c1 = s["c1"]
+    s.use_integer_positions(integer)
 
     dts = pd.date_range("2010-01-01", periods=3)
     data = pd.DataFrame(index=dts, columns=["c1"], data=71.68)
@@ -3701,9 +3703,15 @@ def test_securitybase_allocate_large_integer_amount_does_not_overspend():
     s.update(dts[0])
 
     s.adjust(7e8)
+    c1.transact(position)
+    s.update(dts[0])
+    s.set_commissions(lambda q, p: fee)
+    cash = s.capital
     c1.allocate(7e8)
 
-    assert c1.position == 9765624
+    # Fractional sizing preserves an exactly offsetting quotient as a full close.
+    assert c1.position == position + shares
+    assert cash - s.capital == pytest.approx(shares * 71.68 + fee, rel=0, abs=2e-7)
     assert s._capital >= 0
 
 
@@ -6171,6 +6179,51 @@ def test_negative_unit_price_rounding_uses_position_value(price, multiplier, fee
     assert before_cash - strategy.capital == expected_outlay
     assert expected_outlay <= amount
     assert strategy.value == 1000.0 - fee
+
+
+@pytest.mark.parametrize("price, position", [(37.0, -3), (-37.0, 3)])
+@pytest.mark.parametrize("amount, shares, cost", [(100.0, 2, 76.0), (111.0, 3, 113.0), (112.0, 2, 76.0)])
+@pytest.mark.parametrize("scale", [1.0, 2.0**-31])
+def test_partial_cover_budget_and_explicit_close(price, position, amount, shares, cost, scale):
+    dates = pd.date_range("2020-01-01", periods=2)
+    strategy = StrategyBase("strategy", children=[SecurityBase("asset")])
+    strategy.setup(pd.DataFrame({"asset": price * scale}, index=dates))
+    strategy.adjust(1024.0 * scale)
+    strategy.update(dates[0])
+    asset = strategy["asset"]
+    asset.transact(position)
+    strategy.update(dates[0])
+    strategy.set_commissions(lambda q, p: 2.0 * scale)
+    cash = strategy.capital
+
+    # The target requests the same budget in either monetary unit.
+    strategy.rebalance((position * price + amount) / 1024.0, "asset")
+    strategy.update(dates[0])
+
+    # Only the exact marked-value close can spend the extra commission.
+    assert asset.position == position + (shares if price > 0 else -shares)
+    assert cash - strategy.capital == cost * scale
+    assert strategy.value == 1022.0 * scale
+
+
+def test_partial_cover_uses_the_largest_affordable_quantity():
+    price = 2.0**-30
+    dates = pd.date_range("2020-01-01", periods=1)
+    strategy = StrategyBase("strategy", children=[SecurityBase("asset")])
+    strategy.setup(pd.DataFrame({"asset": price}, index=dates))
+    strategy.adjust(4096 * price)
+    strategy.update(dates[0])
+    asset = strategy["asset"]
+    asset.transact(-1024)
+    strategy.update(dates[0])
+    strategy.set_commissions(lambda q, p: abs(q * p) / 16)
+    cash = strategy.capital
+
+    asset.allocate(1023.5 * price)
+
+    # Including the fee, 963 shares cost 1023.1875 price units and 964 cost 1024.25.
+    assert asset.position == -61
+    assert cash - strategy.capital == 1023.1875 * price
 
 
 def test_security_allocate_negative_price_integer_positions():

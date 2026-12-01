@@ -1726,8 +1726,8 @@ class SecurityBase(Node):
 
         # buy/sell
         # determine quantity - must also factor in commission
-        # closing out?
-        if is_zero(amount + self._value):
+        closing = is_zero(amount + self._value)
+        if closing:
             q = -self._position
         else:
             q = amount / unit_price
@@ -1748,8 +1748,9 @@ class SecurityBase(Node):
         if is_zero(q) or np.isnan(q):
             return
 
-        # unless we are closing out a position (q == -position)
-        # we want to ensure that
+        # A whole-share estimate can equal the holding even on a partial allocation.
+        # Only the marked-value close bypasses sizing for whole shares. Fractional
+        # sizing also recognizes an exactly offsetting quantity.
         #
         # - In the event of a positive amount, this indicates the maximum
         # amount a given security can use up for a purchase. Therefore, if
@@ -1761,7 +1762,8 @@ class SecurityBase(Node):
         # sell additional units to fund this requirement. As such, q must once
         # again decrease.
         #
-        if q != -self._position:
+        partial_close = not closing and self.integer_positions and q == -self._position
+        if q != -self._position or partial_close:
             full_outlay, _, _, _ = self.outlay(q)
             # Step in the direction that increases full_outlay (sign of unit_price).
             step = 1 if unit_price > 0 else -1
@@ -1788,7 +1790,12 @@ class SecurityBase(Node):
             # rounding logic below, and a wider tolerance could accept an outlay an ulp
             # above amount there.
             rtol = TOL if self.integer_positions else ALLOCATE_RTOL
-            while not np.isclose(full_outlay, amount, rtol=rtol) and q != 0:
+            while q != 0:
+                # At small prices several shares can fit inside isclose's tolerance.
+                # For a partial close, use an exact match or the next-share test below.
+                budget_met = full_outlay == amount if partial_close else np.isclose(full_outlay, amount, rtol=rtol)
+                if budget_met:
+                    break
                 dq_wout_considering_tx_costs = (full_outlay - amount) / unit_price
                 q = q - dq_wout_considering_tx_costs
 
