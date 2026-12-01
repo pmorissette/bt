@@ -821,6 +821,29 @@ def _make_benchmark_rebalance_strategy(name: str) -> bt.Strategy:
     )
 
 
+def test_benchmark_random_reuses_template_without_renaming_it():
+    class NamedStrategy(bt.Strategy):
+        def use_integer_positions(self, integer_positions):
+            # Backtest configures the copied tree before running the strategy.
+            self.configured_name = self.name
+            super().use_integer_positions(integer_positions)
+
+    dates = pd.date_range("2020-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 110.0, 120.0]}, index=dates)
+    template = NamedStrategy("template", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])
+    original = bt.Backtest(_make_benchmark_rebalance_strategy("original"), data, initial_capital=1000)
+    bt.backtest.benchmark_random(original, template, nsim=2)
+    reused = bt.Backtest(template, data, initial_capital=1000)
+    result = bt.backtest.benchmark_random(reused, template, nsim=2)
+
+    assert template.name == "template"
+    assert list(result.backtests) == ["template", "random_0", "random_1"]
+    for name, control in result.backtests.items():
+        assert control.strategy.configured_name == control.strategy.name == name
+        assert list(control.weights.columns) == [name, f"{name}>a"]
+        assert control.strategy.value == 1200.0
+
+
 def _make_random_benchmark_result(tz=None):
     dates = pd.date_range("2024-01-01", periods=4, tz=tz)
     backtests = []

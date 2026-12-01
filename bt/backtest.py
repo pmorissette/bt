@@ -39,6 +39,19 @@ def run(*backtests, progress_bar=None):
     return Result(*backtests)
 
 
+class _RandomStrategyTemplate:
+    """Give Backtest's private copy its control name before it configures the tree."""
+
+    def __init__(self, strategy, name):
+        self.strategy = strategy
+        self.name = name
+
+    def __deepcopy__(self, memo):
+        control = deepcopy(self.strategy, memo)
+        control.name = self.name
+        return control
+
+
 def benchmark_random(backtest, random_strategy, nsim=100):
     """
     Given a backtest and a random strategy, compare backtest to
@@ -55,7 +68,8 @@ def benchmark_random(backtest, random_strategy, nsim=100):
     market data, including dates with partial missing values. They also
     preserve initial capital, transaction costs, integer-position policy,
     additional data, and CostModel impact inputs. Each control receives an
-    independent copy of additional data.
+    independent copy of additional data. The generated names belong to
+    the controls, so the supplied random strategy keeps its name for reuse.
 
     Args:
         * backtest (Backtest): A backtest you want to benchmark
@@ -96,9 +110,8 @@ def benchmark_random(backtest, random_strategy, nsim=100):
 
     # create and run random backtests
     for i in tqdm(range(nsim)):
-        random_strategy.name = f"random_{i}"
         rbt = bt.Backtest(
-            random_strategy,
+            _RandomStrategyTemplate(random_strategy, f"random_{i}"),
             data,
             initial_capital=initial_capital,
             commissions=commissions,
