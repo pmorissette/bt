@@ -95,6 +95,79 @@ def test_backtest_auto_name():
     assert actual.name == "s"
 
 
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param(lambda b: b.run(), id="rerun"),
+        pytest.param(bt.run, id="run"),
+        pytest.param(bt.backtest.Result, id="result"),
+        pytest.param(bt.backtest.RandomBenchmarkResult, id="random-result"),
+        pytest.param(
+            lambda b: bt.backtest.benchmark_random(b, bt.Strategy("random"), nsim=1),
+            id="benchmark",
+        ),
+    ],
+)
+def test_incomplete_backtest_cannot_be_reused_or_reported(report):
+    dates = pd.date_range("2024-01-02", periods=3)
+
+    def fail_on_second_bar(target):
+        if target.now == dates[1]:
+            raise ValueError("strategy interrupted")
+        return True
+
+    strategy = bt.Strategy(
+        "interrupted",
+        [fail_on_second_bar, bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()],
+    )
+    data = pd.DataFrame({"a": [100.0, 110.0, 120.0]}, index=dates)
+    backtest = bt.Backtest(strategy, data, initial_capital=1000.0)
+    with pytest.raises(ValueError, match="strategy interrupted"):
+        bt.run(backtest)
+
+    with pytest.raises(RuntimeError, match="Backtest 'interrupted' is incomplete"):
+        report(backtest)
+    assert backtest.strategy.now == dates[1]
+
+
+def test_incomplete_fixed_income_backtest_cannot_be_renormalized():
+    dates = pd.date_range("2024-01-02", periods=3)
+
+    def fail_on_second_bar(target):
+        if target.now == dates[1]:
+            raise ValueError("strategy interrupted")
+        return True
+
+    backtest = bt.Backtest(
+        bt.FixedIncomeStrategy("interrupted", [fail_on_second_bar]),
+        pd.DataFrame({"bond": [100.0, 110.0, 120.0]}, index=dates),
+    )
+    with pytest.raises(ValueError, match="strategy interrupted"):
+        bt.run(backtest)
+
+    with pytest.raises(RuntimeError, match="Backtest 'interrupted' is incomplete"):
+        bt.backtest.RenormalizedFixedIncomeResult(1000.0, backtest)
+
+
+def test_completed_backtest_can_reuse_results_without_rerunning():
+    dates = pd.date_range("2024-01-02", periods=3)
+    calls = []
+
+    def record_call(target):
+        calls.append(target.now)
+        return True
+
+    backtest = bt.Backtest(
+        bt.Strategy("completed", [record_call]),
+        pd.DataFrame({"a": [100.0, 110.0, 120.0]}, index=dates),
+    )
+    first = bt.run(backtest)
+    second = bt.run(backtest)
+
+    assert calls == list(dates)
+    pd.testing.assert_frame_equal(first.prices, second.prices)
+
+
 def test_initial_capital_set():
     s = mock.MagicMock()
     data = pd.DataFrame(
