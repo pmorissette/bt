@@ -14,6 +14,11 @@ from tqdm import tqdm
 import bt
 
 
+def _raise_if_incomplete(backtest):
+    if getattr(backtest, "_run_incomplete", False) is True:
+        raise RuntimeError(f"Backtest {backtest.name!r} is incomplete. Create a new Backtest to run it again.")
+
+
 def run(*backtests, progress_bar=None):
     """
     Runs a series of backtests and returns a Result
@@ -82,6 +87,8 @@ def benchmark_random(backtest, random_strategy, nsim=100):
         RandomBenchmarkResult
 
     """
+    _raise_if_incomplete(backtest)
+
     # save name for future use
     if backtest.name is None:
         backtest.name = "original"
@@ -294,6 +301,7 @@ class Backtest:
         self._weights = None
         self._sweights = None
         self.has_run = False
+        self._run_incomplete = False
 
     def _validate_cost_model(self, volume, volatility, data):
         if volume is None or volatility is None:
@@ -508,12 +516,14 @@ class Backtest:
 
     def run(self):
         """
-        Runs the Backtest.
+        Runs the Backtest. Create a new Backtest after an interrupted run.
         """
+        _raise_if_incomplete(self)
         if self.has_run:
             return
 
-        # set run flag to avoid running same test more than once
+        # Set the run flag before setup and clear the incomplete marker only after stats are ready.
+        self._run_incomplete = True
         self.has_run = True
 
         # setup strategy
@@ -553,6 +563,7 @@ class Backtest:
         self._original_prices = self.strategy.prices
         self._stat_prices = self._compute_stat_prices()
         self.stats = self._stat_prices.calc_perf_stats()
+        self._run_incomplete = False
 
     def _compute_stat_prices(self):
         prices = self.strategy.prices
@@ -707,6 +718,8 @@ class Result(ffn.GroupStats):
     """
 
     def __init__(self, *backtests):
+        for backtest in backtests:
+            _raise_if_incomplete(backtest)
         tmp = [pd.DataFrame({x.name: x._stat_prices if x._stat_prices is not None else x.strategy.prices}) for x in backtests]
         super().__init__(*tmp)
         self.backtest_list = backtests
@@ -949,6 +962,7 @@ class RenormalizedFixedIncomeResult(Result):
 
     def __init__(self, normalizing_value, *backtests):
         for backtest in backtests:
+            _raise_if_incomplete(backtest)
             if not backtest.strategy.fixed_income:
                 raise ValueError(f"Cannot apply RenormalizedFixedIncomeResult because backtest {backtest.name} is not on a fixed income strategy")
         if not isinstance(normalizing_value, dict):
