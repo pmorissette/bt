@@ -1406,6 +1406,26 @@ def test_Results_helper_functions_fi():
     ).abs().sum() == 0
 
 
+def test_cash_only_backtest_has_an_empty_transaction_report():
+    dates = pd.date_range("2024-01-02", periods=4, tz="America/New_York")
+    tickers = pd.CategoricalIndex(["asset"], categories=["asset", "unused"])
+    prices = pd.DataFrame(100.0, index=dates, columns=tickers)
+    strategy = bt.Strategy("cash", [bt.algos.RunAfterDays(20), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000)
+
+    result = bt.run(backtest)
+    report = result.get_transactions()
+
+    assert report.empty
+    assert list(report.index.names) == ["Date", "Security"]
+    assert report.index.get_level_values("Date").equals(dates[:0])
+    assert report.index.get_level_values("Security").value_counts().empty
+    assert list(report.columns) == ["price", "quantity"]
+    assert report.dtypes.tolist() == [np.dtype(float), np.dtype(float)]
+    assert not backtest.strategy.securities
+    assert backtest.strategy.value == 1000
+
+
 def test_nested_strategy_backtest_handles_initial_paper_trade_value():
     names = ["foo", "bar", "rf"]
     dates = pd.date_range("2017-01-01", "2017-12-31", freq=pd.tseries.offsets.BDay())
