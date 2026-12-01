@@ -363,6 +363,9 @@ class RunAfterDays(Algo):
     Returns True after a specific number of 'warmup' trading days have passed
 
     Repeated calls on the same date count as one trading day.
+    To count each daily bar during warmup and then trade monthly, place
+    ``RunAfterDays(5)`` before ``RunMonthly()`` in the stack. With the
+    monthly filter first, only dates that pass the filter count toward warmup.
 
     Args:
         * days (int): Number of trading days to wait before starting
