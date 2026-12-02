@@ -237,8 +237,11 @@ class Backtest:
     Attributes:
         * strategy (Strategy): The Backtest's Strategy. This will be a deepcopy
           of the Strategy that was passed in.
-        * data (DataFrame): Data passed in
-        * dates (DateTimeIndex): Data's index
+        * data (DataFrame): Price data with an all-missing reference row one
+          calendar day before the first supplied date. To run another Backtest
+          on the same observations, pass the original input or
+          ``backtest.data.iloc[1:]``. Each Backtest adds its own reference row.
+        * dates (DateTimeIndex): Index of ``data``, including the reference date.
         * initial_capital (float): Initial capital
         * name (str): Backtest name
         * stats (ffn.PerformanceStats): Performance statistics
