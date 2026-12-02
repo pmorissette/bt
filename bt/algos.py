@@ -3345,4 +3345,3 @@ class TaxLiabilities(Algo):
         target.perm["tax_liabilities"] = self.liabilities
         self._last_date = target.now
         return True
-
