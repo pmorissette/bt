@@ -1836,7 +1836,10 @@ of the Strategy that was passed in.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py">
 <span class="sig-name descname"><span class="pre">\*</span> <span class="pre">data</span></span></dt>
-<dd><p>Data passed in</p>
+<dd><p>Price data with an all-missing reference row one
+calendar day before the first supplied date. To run another Backtest
+on the same observations, pass the original input or
+<code class="docutils literal notranslate"><span class="pre">backtest.data.iloc[1:]</span></code>. Each Backtest adds its own reference row.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>DataFrame</p>
@@ -1847,7 +1850,7 @@ of the Strategy that was passed in.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py">
 <span class="sig-name descname"><span class="pre">\*</span> <span class="pre">dates</span></span></dt>
-<dd><p>Data’s index</p>
+<dd><p>Index of <code class="docutils literal notranslate"><span class="pre">data</span></code>, including the reference date.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>DateTimeIndex</p>
