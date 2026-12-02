@@ -4,6 +4,7 @@ A collection of Algos used to create Strategy logic.
 
 import abc
 import math
+import numbers
 import random
 import re
 
@@ -1677,7 +1678,7 @@ class TargetVol(Algo):
             return True
 
         # Series iteration yields values; target lookup and scaling require labels.
-        if isinstance(self.target_volatility, (float, int)):
+        if isinstance(self.target_volatility, numbers.Real):
             target_volatility = {k: self.target_volatility for k in selected}
         else:
             target_volatility = self.target_volatility

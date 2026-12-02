@@ -6914,3 +6914,17 @@ def test_close_dead_preserves_tradable_negative_prices(fixed_income, price):
 
     assert strategy["oil"].position == (0.0 if price == 0 else 2.0)
     assert strategy.temp["weights"] == ({} if price == 0 else {"oil": 0.2})
+
+
+@pytest.mark.parametrize("target", [np.float32(0.1), np.int64(1)])
+def test_TargetVol_numpy_scalar_target(target):
+    prices = _target_vol_label_prices()
+    results = []
+    for value in (target, target.item()):
+        strategy = bt.Strategy("s")
+        strategy.setup(prices)
+        strategy.update(prices.index[-1])
+        strategy.temp["weights"] = {"a": 0.5, "b": 0.5}
+        assert algos.TargetVol(value)(strategy)
+        results.append(strategy.temp["weights"])
+    assert results[0] == pytest.approx(results[1], rel=1e-12)
