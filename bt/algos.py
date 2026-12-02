@@ -1578,6 +1578,11 @@ class LimitWeights(Algo):
     weight is then redistributed to the other assets, proportionally to
     their current weights.
 
+    For a nonempty set of ``N`` target weights, a limit below ``1 / N``
+    clears all target weights. For example, if a stock strategy has two
+    target entries and a 40% limit, a following ``Rebalance`` closes its
+    existing positions and leaves it in cash.
+
     See ffn's limit_weights for more information.
 
     Args:
