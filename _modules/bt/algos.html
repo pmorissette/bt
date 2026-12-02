@@ -2156,6 +2156,11 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    weight is then redistributed to the other assets, proportionally to</span>
 <span class="sd">    their current weights.</span>
 
+<span class="sd">    For a nonempty set of ``N`` target weights, a limit below ``1 / N``</span>
+<span class="sd">    clears all target weights. For example, if a stock strategy has two</span>
+<span class="sd">    target entries and a 40% limit, a following ``Rebalance`` closes its</span>
+<span class="sd">    existing positions and leaves it in cash.</span>
+
 <span class="sd">    See ffn's limit_weights for more information.</span>
 
 <span class="sd">    Args:</span>

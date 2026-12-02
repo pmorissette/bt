@@ -268,6 +268,10 @@ Algos will set some rather extreme weights that may not be acceptable.
 Therefore, we can use this Algo to limit the extreme weights. The excess
 weight is then redistributed to the other assets, proportionally to
 their current weights.</p>
+<p>For a nonempty set of <code class="docutils literal notranslate"><span class="pre">N</span></code> target weights, a limit below <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">N</span></code>
+clears all target weights. For example, if a stock strategy has two
+target entries and a 40% limit, a following <code class="docutils literal notranslate"><span class="pre">Rebalance</span></code> closes its
+existing positions and leaves it in cash.</p>
 <p>See ffn’s limit_weights for more information.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
