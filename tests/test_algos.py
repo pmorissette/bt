@@ -466,6 +466,51 @@ def test_run_on_date():
     assert not algo(target)
 
 
+def test_run_on_date_with_tz_aware_dates():
+    target = mock.MagicMock()
+    algo = algos.RunOnDate("2010-01-02")
+
+    target.now = pd.Timestamp("2010-01-02", tz="America/New_York")
+    assert algo(target)
+
+    target.now = pd.Timestamp("2010-01-03", tz="America/New_York")
+    assert not algo(target)
+
+
+def test_run_on_date_refreshes_localized_schedule():
+    target = mock.MagicMock()
+    algo = algos.RunOnDate("2024-01-02")
+
+    target.now = pd.Timestamp("2024-01-03", tz="UTC")
+    assert not algo(target)
+    algo.dates.append(pd.Timestamp("2024-01-03"))
+    assert algo(target)
+    algo.dates.pop()
+    assert not algo(target)
+
+    target.now = pd.Timestamp("2024-01-02", tz="America/New_York")
+    assert algo(target)
+    target.now = pd.Timestamp("2024-01-03", tz="America/New_York")
+    assert not algo(target)
+    algo.dates[0] = pd.Timestamp("2024-01-03")
+    assert algo(target)
+
+
+@pytest.mark.parametrize("invalid_date", ["2024-11-03 01:30", "2024-03-10 02:30"])
+def test_run_on_date_matches_before_invalid_local_date(invalid_date):
+    with pytest.raises(Exception) as expected:
+        pd.Timestamp(invalid_date).tz_localize("America/New_York")
+
+    target = mock.MagicMock()
+    algo = algos.RunOnDate("2024-01-02", invalid_date)
+    target.now = pd.Timestamp("2024-01-02", tz="America/New_York")
+    assert algo(target)
+
+    target.now = pd.Timestamp("2024-01-03", tz="America/New_York")
+    with pytest.raises(type(expected.value)):
+        algo(target)
+
+
 def test_run_if_out_of_bounds():
     algo = algos.RunIfOutOfBounds(0.5)
     dts = pd.date_range("2010-01-01", periods=3)
@@ -699,6 +744,17 @@ def test_run_after_date():
     assert not algo(target)
 
     target.now = pd.to_datetime("2010-01-03")
+    assert algo(target)
+
+
+def test_run_after_date_with_tz_aware_dates():
+    target = mock.MagicMock()
+    algo = algos.RunAfterDate("2010-01-02")
+
+    target.now = pd.Timestamp("2010-01-02", tz="America/New_York")
+    assert not algo(target)
+
+    target.now = pd.Timestamp("2010-01-03", tz="America/New_York")
     assert algo(target)
 
 
