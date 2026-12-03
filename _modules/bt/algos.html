@@ -2314,6 +2314,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Current weights sum each Security's multiplier-aware exposure by name,</span>
 <span class="sd">    including same-name holdings in different strategy sleeves.</span>
+<span class="sd">    Securities with no current position and no nonzero target weight are</span>
+<span class="sd">    excluded, so missing prices for inactive securities do not block the check.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * PTE_volatility_cap: annualized volatility to target</span>
@@ -2360,16 +2362,22 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># Same-name holdings can have different contract sizes; value each before summing.</span>
         <span class="n">current_values</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">security</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">securities</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">security</span><span class="o">.</span><span class="n">position</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">continue</span>
             <span class="n">value</span> <span class="o">=</span> <span class="n">security</span><span class="o">.</span><span class="n">position</span> <span class="o">*</span> <span class="n">prices</span><span class="p">[</span><span class="n">security</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">*</span> <span class="n">security</span><span class="o">.</span><span class="n">multiplier</span>
             <span class="n">current_values</span><span class="p">[</span><span class="n">security</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">current_values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">security</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">value</span>
         <span class="n">current_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">current_values</span><span class="p">)</span> <span class="o">/</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span>
 
         <span class="n">target_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="p">:]</span>
+        <span class="n">target_weights</span> <span class="o">=</span> <span class="n">target_weights</span><span class="p">[</span><span class="n">target_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
 
         <span class="n">cols</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">current_weights</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">copy</span><span class="p">())</span>
         <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">target_weights</span><span class="o">.</span><span class="n">keys</span><span class="p">():</span>  <span class="c1"># noqa: SIM118</span>
             <span class="k">if</span> <span class="n">c</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">:</span>
                 <span class="n">cols</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">cols</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
 
         <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">cols</span><span class="p">)),</span> <span class="n">index</span><span class="o">=</span><span class="n">cols</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">:</span>
