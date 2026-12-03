@@ -1730,6 +1730,8 @@ class PTE_Rebalance(Algo):
 
     Current weights sum each Security's multiplier-aware exposure by name,
     including same-name holdings in different strategy sleeves.
+    Securities with no current position and no nonzero target weight are
+    excluded, so missing prices for inactive securities do not block the check.
 
     Args:
         * PTE_volatility_cap: annualized volatility to target
@@ -1776,16 +1778,22 @@ class PTE_Rebalance(Algo):
         # Same-name holdings can have different contract sizes; value each before summing.
         current_values = {}
         for security in target.securities:
+            if security.position == 0:
+                continue
             value = security.position * prices[security.name] * security.multiplier
             current_values[security.name] = current_values.get(security.name, 0.0) + value
         current_weights = pd.Series(current_values) / target.value
 
         target_weights = self.target_weights.loc[target.now, :]
+        target_weights = target_weights[target_weights != 0]
 
         cols = list(current_weights.index.copy())
         for c in target_weights.keys():  # noqa: SIM118
             if c not in cols:
                 cols.append(c)
+
+        if not cols:
+            return False
 
         weights = pd.Series(np.zeros(len(cols)), index=cols)
         for c in cols:
