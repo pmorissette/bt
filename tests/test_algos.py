@@ -466,6 +466,17 @@ def test_run_on_date():
     assert not algo(target)
 
 
+def test_run_on_date_with_tz_aware_dates():
+    target = mock.MagicMock()
+    algo = algos.RunOnDate("2010-01-02")
+
+    target.now = pd.Timestamp("2010-01-02", tz="America/New_York")
+    assert algo(target)
+
+    target.now = pd.Timestamp("2010-01-03", tz="America/New_York")
+    assert not algo(target)
+
+
 def test_run_if_out_of_bounds():
     algo = algos.RunIfOutOfBounds(0.5)
     dts = pd.date_range("2010-01-01", periods=3)
@@ -699,6 +710,17 @@ def test_run_after_date():
     assert not algo(target)
 
     target.now = pd.to_datetime("2010-01-03")
+    assert algo(target)
+
+
+def test_run_after_date_with_tz_aware_dates():
+    target = mock.MagicMock()
+    algo = algos.RunAfterDate("2010-01-02")
+
+    target.now = pd.Timestamp("2010-01-02", tz="America/New_York")
+    assert not algo(target)
+
+    target.now = pd.Timestamp("2010-01-03", tz="America/New_York")
     assert algo(target)
 
 

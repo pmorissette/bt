@@ -29,6 +29,13 @@ def run_always(f):
     return f
 
 
+def _localize_like(date, now):
+    """Read a naive date in the time zone of tz-aware backtest dates."""
+    if date.tzinfo is None and getattr(now, "tzinfo", None) is not None:
+        return date.tz_localize(now.tzinfo)
+    return date
+
+
 class PrintDate(Algo):
     """
     This Algo simply print's the current date.
@@ -330,7 +337,7 @@ class RunOnDate(Algo):
         self.dates = [pd.to_datetime(d) for d in dates]
 
     def __call__(self, target):
-        return target.now in self.dates
+        return any(target.now == _localize_like(d, target.now) for d in self.dates)
 
 
 class RunAfterDate(Algo):
@@ -356,7 +363,7 @@ class RunAfterDate(Algo):
         self.date = pd.to_datetime(date)
 
     def __call__(self, target):
-        return target.now > self.date
+        return target.now > _localize_like(self.date, target.now)
 
 
 class RunAfterDays(Algo):
