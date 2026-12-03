@@ -337,7 +337,24 @@ class RunOnDate(Algo):
         self.dates = [pd.to_datetime(d) for d in dates]
 
     def __call__(self, target):
-        return any(target.now == _localize_like(d, target.now) for d in self.dates)
+        now = target.now
+        timezone = getattr(now, "tzinfo", None)
+        if timezone is None:
+            return now in self.dates
+
+        cached = getattr(self, "_localized_dates", None)
+        if cached is not None and cached[0] == timezone and cached[1] == self.dates:
+            return now in cached[2]
+
+        try:
+            localized = [_localize_like(date, now) for date in self.dates]
+        except Exception:
+            # Invalid later dates must not prevent an earlier match.
+            if any(now == _localize_like(date, now) for date in self.dates):
+                return True
+            raise
+        self._localized_dates = (timezone, self.dates.copy(), localized)
+        return now in localized
 
 
 class RunAfterDate(Algo):
