@@ -2902,3 +2902,14 @@ def test_backtest_cost_model_cost_scales_with_qty_via_volume():
 
     # AC depth + perm scale linearly in (|q|/V) -> 10x participation -> ~10x cost
     assert thin.strategy.fees.sum() > 5 * base.strategy.fees.sum()
+
+
+def test_result_accepts_numpy_integer_backtest_index():
+    data = pd.DataFrame(index=pd.date_range("2020-01-01", periods=5), columns=["a", "b"], data=100.0)
+    first = bt.Strategy("first", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])
+    second = bt.Strategy("second", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])
+    res = bt.run(bt.Backtest(first, data, progress_bar=False), bt.Backtest(second, data, progress_bar=False))
+
+    for i in np.arange(2):
+        pd.testing.assert_frame_equal(res.get_weights(i), res.get_weights(int(i)))
+        pd.testing.assert_frame_equal(res.get_security_weights(i), res.get_security_weights(int(i)))

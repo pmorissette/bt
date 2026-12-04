@@ -2,6 +2,7 @@
 Contains backtesting logic and objects.
 """
 
+import numbers
 from copy import deepcopy
 
 import ffn
@@ -841,7 +842,7 @@ class Result(ffn.GroupStats):
 
     def _get_backtest(self, backtest):
         # based on input order
-        if isinstance(backtest, int):
+        if isinstance(backtest, numbers.Integral):
             return self.backtest_list[backtest].name
 
         # default case assume ok
