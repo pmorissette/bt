@@ -2064,11 +2064,24 @@ class CloseDead(Algo):
             return True
 
         targets = target.temp["weights"]
+
+        def is_dead(name):
+            # A missing price, including a nullable pd.NA, is not a dead security.
+            price = target.universe.at[target.now, name]
+            return not pd.isna(price) and price == 0
+
         for c in target.children:
-            if target.universe.at[target.now, c] == 0:
+            if is_dead(c):
                 target.close(c)
                 if c in targets:
                     del targets[c]
+
+        # Securities given by name, or not given at all, only become children when
+        # first traded, so a dead target that was never held is removed here.
+        # list() takes the names first, as the weights may be a Series.
+        for c in list(targets.keys()):
+            if c not in target.children and c in target.universe.columns and is_dead(c):
+                del targets[c]
 
         return True
 
