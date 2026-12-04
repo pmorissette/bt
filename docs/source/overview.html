@@ -240,9 +240,11 @@ the investable portion, as in Rebalance. Fixed-income strategies ignore cash.
 A full cash reserve still closes positions immediately when rebalanced.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>limit</strong> (<em>*</em>) – Weight delta limit. If float, this will be a
-global limit for all securities. If dict, you may specify by-ticker
-limit.</p>
+<dd class="field-odd"><p><strong>limit</strong> (<em>*</em>) – A global limit, a dict of
+per-security limits, or a table with dates as rows and securities as
+columns. A string looks up the table by name in additional_data.
+A zero limit keeps the current position through a normal rebalance;
+missing securities have no limit. A missing date skips the rebalance.</p>
 </dd>
 </dl>
 <dl class="simple">
