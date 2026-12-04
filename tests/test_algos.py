@@ -3217,6 +3217,25 @@ def test_limit_weights():
     assert w["c3"] == pytest.approx(0.3)
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_limit_deltas_by_date_preserves_halted_position(named):
+    dates = pd.date_range("2025-01-06", periods=4)
+    prices = pd.DataFrame({"A": [10, 12, 12, 12], "B": [10, 10, 10, 10]}, index=dates)
+    weights = pd.DataFrame({"A": [0.5, 0, 0, 0], "B": [0, 0.25, 0.5, 0.5]}, index=dates)
+    # No limits row on the third date: leave both positions alone.
+    limits = pd.DataFrame({"A": [np.inf, 0, np.inf]}, index=dates[[0, 1, 3]])
+    strategy = bt.Strategy("dated limits", [
+        algos.WeighTarget(weights),
+        algos.LimitDeltas("limits" if named else limits),
+        algos.Rebalance(),
+    ])
+    test = bt.Backtest(strategy, prices, initial_capital=1000, integer_positions=False, additional_data={"limits": limits})
+    test.run()
+    positions = test.strategy.positions.loc[dates]
+    np.testing.assert_array_equal(positions["A"], [50, 50, 50, 0])
+    np.testing.assert_allclose(positions["B"], [0, 27.5, 27.5, 55])
+
+
 def test_limit_deltas():
     s = bt.Strategy("s")
     dts = pd.date_range("2010-01-01", periods=3)

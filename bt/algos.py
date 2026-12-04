@@ -1540,9 +1540,11 @@ class LimitDeltas(Algo):
     A full cash reserve still closes positions immediately when rebalanced.
 
     Args:
-        * limit (float, dict): Weight delta limit. If float, this will be a
-          global limit for all securities. If dict, you may specify by-ticker
-          limit.
+        * limit (float, dict, DataFrame, str): A global limit, a dict of
+          per-security limits, or a table with dates as rows and securities as
+          columns. A string looks up the table by name in additional_data.
+          A zero limit keeps the current position through a normal rebalance;
+          missing securities have no limit. A missing date skips the rebalance.
 
     Sets:
         * weights
@@ -1555,12 +1557,15 @@ class LimitDeltas(Algo):
     def __init__(self, limit=0.1):
         super().__init__()
         self.limit = limit
-        # determine if global or specific
-        self.global_limit = True
-        if isinstance(limit, dict):
-            self.global_limit = False
+        self.global_limit = not isinstance(limit, (dict, pd.DataFrame, str))
 
     def __call__(self, target):
+        limit = target.get_data(self.limit) if isinstance(self.limit, str) else self.limit
+        if isinstance(limit, pd.DataFrame):
+            if target.now not in limit.index:
+                return False
+            limit = limit.loc[target.now]
+
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
 
@@ -1579,12 +1584,12 @@ class LimitDeltas(Algo):
 
             # check if we need to limit
             if self.global_limit:
-                if abs(delta) > self.limit:
-                    tw[k] = cur + (self.limit * np.sign(delta))
+                if abs(delta) > limit:
+                    tw[k] = cur + (limit * np.sign(delta))
             else:
                 # make sure we have a limit defined in case of limit dict
-                if k in self.limit:
-                    lmt = self.limit[k]
+                if k in limit:
+                    lmt = limit[k]
                     if abs(delta) > lmt:
                         tw[k] = cur + (lmt * np.sign(delta))
 
