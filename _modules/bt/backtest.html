@@ -446,6 +446,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">Contains backtesting logic and objects.</span>
 <span class="sd">"""</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">ffn</span>
@@ -1320,7 +1321,7 @@ window.runMermaid = runMermaid;</script>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_backtest</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="p">):</span>
         <span class="c1"># based on input order</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Integral</span><span class="p">):</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backtest_list</span><span class="p">[</span><span class="n">backtest</span><span class="p">]</span><span class="o">.</span><span class="n">name</span>
 
         <span class="c1"># default case assume ok</span>
