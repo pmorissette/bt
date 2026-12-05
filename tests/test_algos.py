@@ -4496,6 +4496,48 @@ def test_roll_positions_after_date():
     assert s.perm["rolled"] == set(["c1", "c2"])
 
 
+def test_close_positions_after_date_with_tz_aware_dates():
+    s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2")])
+    dts = pd.date_range("2010-01-01", periods=3, tz="America/New_York")
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=100)
+    cutoffs = pd.DataFrame({"date": pd.to_datetime(["2010-01-02", "2010-01-03"])}, index=["c1", "c2"])
+
+    algo = algos.ClosePositionsAfterDates("cutoffs")
+    s.setup(data, cutoffs=cutoffs)
+    s.update(dts[0])
+    s.transact(100, "c1")
+    s.transact(100, "c2")
+
+    s.update(dts[1])
+    algo(s)
+    assert s["c1"].position == 0
+    assert s["c2"].position == 100
+    assert s.perm["closed"] == {"c1"}
+
+
+def test_roll_positions_after_date_with_tz_aware_dates():
+    s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2"), bt.Security("c3")])
+    dts = pd.date_range("2010-01-01", periods=3, tz="America/New_York")
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
+    roll = pd.DataFrame(
+        {"date": pd.to_datetime(["2010-01-02", "2010-01-03"]), "target": ["c3", "c1"], "factor": [0.5, 2.0]},
+        index=["c1", "c2"],
+    )
+
+    algo = algos.RollPositionsAfterDates("roll")
+    s.setup(data, roll=roll)
+    s.update(dts[0])
+    s.transact(100, "c1")
+    s.transact(100, "c2")
+
+    s.update(dts[1])
+    algo(s)
+    assert s["c1"].position == 0
+    assert s["c2"].position == 100
+    assert s["c3"].position == 50
+    assert s.perm["rolled"] == {"c1"}
+
+
 @pytest.fixture(params=[(bt.Strategy, bt.Security), (bt.FixedIncomeStrategy, bt.FixedIncomeSecurity)], ids=["equity", "fixed-income"])
 def roll_strategy(request):
     strategy_type, security_type = request.param
