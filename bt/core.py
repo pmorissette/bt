@@ -1205,11 +1205,27 @@ class StrategyBase(Node):
                     c.flatten()
         else:
             for c in self._childrenv:
-                # A zero price can hide a live security position behind zero value.
-                if c._issec and c.value == 0.0 and c.position != 0.0:
-                    c.transact(-c.position, update=False)
-                elif c.value != 0.0:
-                    c.allocate(-c.value, update=False)
+                custom_value = getattr_static(type(c), "value") is not Node.value
+                if not c._issec:
+                    if c.children:
+                        c.flatten()
+                    # Ordinary descendants now hold only cash. Reading value
+                    # here would refresh the entire root for every sibling.
+                    value = c.value if c.fixed_income or custom_value else c._capital
+                    if value != 0.0:
+                        c.allocate(-value, update=False)
+                else:
+                    if (c.position != 0.0 or c._value != 0.0) and (c._needupdate or c.now != self.now):
+                        c.update(self.now)
+                    value = c.value if custom_value else c._value
+                    # A zero price can hide a live position behind zero value.
+                    if value == 0.0 and c.position != 0.0:
+                        c.transact(-c.position, update=False)
+                    elif value != 0.0:
+                        c.allocate(-value, update=False)
+                # Cash transfers must not reopen flattened descendants through
+                # the weights cached before their positions were closed.
+                c._weight = 0.0
 
         self.root.stale = True
 
