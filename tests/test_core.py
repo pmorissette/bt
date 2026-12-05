@@ -1390,6 +1390,79 @@ def test_strategybase_closes_nested_strategy_positions_by_quantity(operation, in
     assert root.value == pytest.approx(170.0 - 2 * fees)
 
 
+@pytest.mark.parametrize("sleeves", [0, 1, 4])
+@pytest.mark.parametrize("fee", [0.0, 0.01])
+def test_strategybase_flatten_preserves_cash_after_unvalued_trades(sleeves, fee):
+    dates = pd.date_range("2024-01-01", periods=2)
+    root = StrategyBase("root", children=[StrategyBase(str(i)) for i in range(sleeves)])
+    root.set_commissions(lambda q, p: fee * abs(q))
+    root.setup(pd.DataFrame({"a": 10.0, "b": 10.0}, index=dates))
+    root.update(dates[0])
+    capital = 500.0 * max(1, sleeves)
+    root.adjust(capital)
+    leaves = list(root.children.values()) if sleeves else [root]
+    for leaf in leaves:
+        if leaf is not root:
+            root.allocate(500.0, leaf.name)
+        leaf.transact(3.0, "a")
+        leaf.transact(14.0, "b")
+    root.update(dates[0])
+    for leaf in leaves:
+        leaf.transact(1.0, "a")
+
+    root.flatten()
+    root.update(dates[0])
+
+    assert all(security.position == 0.0 for security in root.securities)
+    expected_cash = capital - fee * 36 * len(leaves)
+    assert root.capital == pytest.approx(expected_cash)
+    assert root.value == pytest.approx(expected_cash)
+    assert all(child.capital == 0.0 for child in root.children.values() if not child._issec)
+    root.update(dates[1])
+    assert root.value == pytest.approx(expected_cash)
+
+
+def test_strategybase_flatten_without_positions_before_setup():
+    root = StrategyBase("root", children=[SecurityBase("a"), StrategyBase("sleeve", children=[SecurityBase("b")])])
+
+    root.flatten()
+
+    assert all(security.position == 0.0 for security in root.securities)
+
+
+def test_strategybase_flatten_uses_overridden_values():
+    reads = []
+
+    class ValuedStrategy(StrategyBase):
+        @property
+        def value(self):
+            reads.append(self.name)
+            return super().value
+
+    class ValuedSecurity(SecurityBase):
+        @property
+        def value(self):
+            reads.append(self.name)
+            return super().value
+
+    date = pd.Timestamp("2024-01-01")
+    root = StrategyBase("root", children=[ValuedStrategy("sleeve", children=[ValuedSecurity("a")])])
+    root.setup(pd.DataFrame({"a": [10.0]}, index=[date]))
+    root.update(date)
+    root.adjust(100.0)
+    root.allocate(100.0, "sleeve")
+    root["sleeve"].transact(1.0, "a")
+    root.update(date)
+    reads.clear()
+
+    root.flatten()
+
+    assert {"a", "sleeve"} <= set(reads)
+    root.update(date)
+    assert root["sleeve"]["a"].position == 0.0
+    assert root.capital == 100.0
+
+
 def test_strategybase_multiple_calls():
     s = StrategyBase("s")
 
