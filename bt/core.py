@@ -1205,6 +1205,10 @@ class StrategyBase(Node):
                     c.flatten()
         else:
             for c in self._childrenv:
+                # Close nested holdings by quantity, as close does. Allocating a
+                # strategy's value through its weights can sell past a holding.
+                if not c._issec and c.children:
+                    c.flatten()
                 # A zero price can hide a live security position behind zero value.
                 if c._issec and c.value == 0.0 and c.position != 0.0:
                     c.transact(-c.position, update=False)

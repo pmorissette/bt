@@ -1352,6 +1352,44 @@ def test_strategybase_flatten():
     assert s.value == 1000
 
 
+@pytest.mark.parametrize("commission", [None, lambda q, p: 0.01 * abs(q)], ids=["no_fee", "fee"])
+@pytest.mark.parametrize("integer_positions", [True, False])
+@pytest.mark.parametrize("operation", ["flatten", "close"])
+def test_strategybase_closes_nested_strategy_positions_by_quantity(operation, integer_positions, commission):
+    dates = pd.date_range("2010-01-01", periods=2)
+    data = pd.DataFrame({"a": 10.0, "b": 10.0}, index=dates)
+    # flatten reaches the sleeve as a child; close("mid") reaches it as a grandchild.
+    root = StrategyBase("root", children=[StrategyBase("mid", children=[StrategyBase("leaf")])])
+    if commission is not None:
+        root.set_commissions(commission)
+    root.use_integer_positions(integer_positions)
+    root.setup(data)
+    root.update(dates[0])
+    root.adjust(170.0)
+    mid = root["mid"]
+    leaf = mid["leaf"]
+    root.allocate(170.0, "mid")
+    mid.allocate(170.0, "leaf")
+    # -170 * (30 / 170) rounds to -30.000000000000004, which sells past a 3-share holding.
+    leaf.transact(3.0, "a")
+    leaf.transact(14.0, "b")
+    root.update(dates[0])
+    fees = 0.0 if commission is None else 0.01 * 17
+
+    if operation == "flatten":
+        root.flatten()
+    else:
+        root.close("mid")
+    root.update(dates[0])
+
+    assert leaf["a"].position == 0.0
+    assert leaf["b"].position == 0.0
+    assert leaf.value == 0.0
+    assert mid.value == 0.0
+    assert root.capital == pytest.approx(170.0 - 2 * fees)
+    assert root.value == pytest.approx(170.0 - 2 * fees)
+
+
 def test_strategybase_multiple_calls():
     s = StrategyBase("s")
 

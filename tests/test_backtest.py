@@ -746,6 +746,29 @@ def test_herfindahl_index_matches_fixed_income_gross_exposure():
     )
 
 
+@pytest.mark.parametrize("commissions", [None, lambda q, p: 0.01 * abs(q)], ids=["no_fee", "fee"])
+@pytest.mark.parametrize("integer_positions", [True, False])
+def test_rebalance_closes_three_level_strategy_by_quantity(integer_positions, commissions):
+    dates = pd.date_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"a": [10.0, 10.0, 10.0, 11.0], "b": 10.0}, index=dates)
+    leaf = bt.Strategy("leaf", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighSpecified(a=3 / 17, b=14 / 17), bt.algos.Rebalance()])
+    mid = bt.Strategy("mid", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()], [leaf])
+    weights = pd.DataFrame({"mid": [1.0, 0.0]}, index=dates[[0, 2]])
+    root = bt.Strategy("root", [bt.algos.WeighTarget(weights), bt.algos.Rebalance()], [mid])
+    backtest = bt.Backtest(root, prices, initial_capital=170.0, commissions=commissions, integer_positions=integer_positions, progress_bar=False)
+
+    # Closing "mid" must close the leaf holdings, not sell an extra share of "a".
+    backtest.run()
+
+    s = backtest.strategy
+    held = s.positions.loc[dates[1]]
+    fee_per_share = 0.0 if commissions is None else 0.01
+    assert (s.positions.loc[dates[2] :] == 0.0).all().all()
+    assert (s["mid"]["leaf"].values.loc[dates[2] :] == 0.0).all()
+    assert s.values.loc[dates[2]] == pytest.approx(s.values.loc[dates[1]] - fee_per_share * held.abs().sum())
+    assert s.values.loc[dates[3]] == s.values.loc[dates[2]]
+
+
 def test_nested_capital_flow_is_neutral_in_result():
     dates = pd.date_range("2024-01-01", periods=3)
     prices = pd.DataFrame({"asset": [100.0, 100.0, 100.0]}, index=dates)
