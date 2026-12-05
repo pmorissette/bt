@@ -1684,7 +1684,9 @@ class SecurityBase(Node):
         self._values_arr[inow] = self._value
         self._notl_values_arr[inow] = self._notl_value
 
-        if is_zero(self._weight) and is_zero(self._position):
+        # Parents skip idle securities, so stay active until this step's bid/offer
+        # paid has been reset. Later updates of the step must still include it.
+        if is_zero(self._weight) and is_zero(self._position) and is_zero(self._bidoffer_paid):
             self._needupdate = False
 
         # save outlay to outlays
