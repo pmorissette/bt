@@ -1096,7 +1096,14 @@ class StrategyBase(Node):
             # push allocation down to children if any
             # use _weight to avoid triggering an update
             if self.children is not None:
-                [c.transact(_promote_narrow_float(q) * c._weight, update=False) for c in self._childrenv]
+                for c in self._childrenv:
+                    amount = _promote_narrow_float(q) * c._weight
+                    # A fixed income weight is a share of notional. Children whose
+                    # notional is market value take that share as capital, as in rebalance.
+                    if self.fixed_income and not c.fixed_income:
+                        c.allocate(amount, update=False)
+                    else:
+                        c.transact(amount, update=False)
 
             # mark as stale if update requested
             if update:
