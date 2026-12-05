@@ -4377,6 +4377,64 @@ def test_close_dead_closes_zero_price_position():
     assert "asset" not in strategy.temp["weights"]
 
 
+@pytest.mark.parametrize("weights", [{"live": 0.5, "dead": 0.5}, pd.Series({"live": 0.5, "dead": 0.5})], ids=["dict", "series"])
+def test_close_dead_removes_zero_price_target_that_is_not_a_child(weights):
+    dates = pd.date_range("2010-01-01", periods=2)
+    data = pd.DataFrame({"live": [100.0, 100.0], "dead": [0.0, 0.0]}, index=dates)
+    # String children are created lazily, so "dead" is not a child until traded.
+    strategy = bt.Strategy("strategy", children=["live", "dead"])
+    strategy.setup(data)
+    strategy.update(dates[0])
+    strategy.temp["weights"] = weights
+
+    assert algos.CloseDead()(strategy)
+
+    assert dict(strategy.temp["weights"]) == {"live": 0.5}
+    assert "dead" not in strategy.children
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "Float64"])
+@pytest.mark.parametrize("securities", [False, True], ids=["names", "securities"])
+def test_close_dead_keeps_target_with_missing_nullable_price(dtype, securities):
+    date = pd.Timestamp("2010-01-01")
+    data = pd.DataFrame({name: pd.array([value], dtype=dtype) for name, value in [("live", 100), ("missing", None), ("dead", 0)]}, index=[date])
+    names = ["live", "missing", "dead"]
+    strategy = bt.Strategy("strategy", children=[bt.Security(n) for n in names] if securities else names)
+    strategy.setup(data)
+    strategy.update(date)
+    strategy.temp["weights"] = {"live": 0.5, "missing": 0.25, "dead": 0.25}
+
+    # A missing price is not a dead security, and pd.NA must not reach a truth test.
+    assert algos.CloseDead()(strategy)
+
+    assert strategy.temp["weights"] == {"live": 0.5, "missing": 0.25}
+
+
+@pytest.mark.parametrize("children", [None, ["live", "dead"], [bt.Security("live"), bt.Security("dead")]], ids=["default", "names", "securities"])
+def test_close_dead_lets_rebalance_skip_unheld_zero_price_security(children):
+    dates = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame({"live": [10.0, 11.0, 12.0], "dead": [0.0, 0.0, 0.0]}, index=dates)
+    strategy = bt.Strategy(
+        "strategy",
+        [
+            algos.RunDaily(),
+            algos.SelectThese(["live", "dead"], include_negative=True),
+            algos.WeighEqually(),
+            algos.CloseDead(),
+            algos.Rebalance(),
+        ],
+        children=children,
+    )
+    backtest = bt.Backtest(strategy, data, initial_capital=1000.0, progress_bar=False)
+
+    backtest.run()
+
+    # Day 1: 0.5 * 1000 buys 50 shares at 10. Day 2: 0.5 * (50 * 11 + 500) = 525 -> 47 shares at 11.
+    np.testing.assert_array_equal(backtest.strategy["live"].positions, [0.0, 50.0, 47.0, 47.0])
+    np.testing.assert_allclose(backtest.strategy.values, [1000.0, 1000.0, 1050.0, 1097.0])
+    assert "dead" not in backtest.strategy.children or backtest.strategy["dead"].position == 0.0
+
+
 @pytest.mark.parametrize("dtype", ["Int64", "Float64", "boolean"])
 def test_close_dead_preserves_missing_prices_in_mixed_dtype_universe(dtype):
     date = pd.Timestamp("2010-01-01")
