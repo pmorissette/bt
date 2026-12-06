@@ -36,6 +36,13 @@ def _localize_like(date, now):
     return date
 
 
+def _localize_dates_like(dates, now):
+    """Read a naive datetime Series in the time zone of tz-aware backtest dates."""
+    if getattr(now, "tzinfo", None) is not None and isinstance(dates.dtype, np.dtype) and dates.dtype.kind == "M":
+        return dates.dt.tz_localize(now.tzinfo)
+    return dates
+
+
 class PrintDate(Algo):
     """
     This Algo simply print's the current date.
@@ -2502,7 +2509,7 @@ class ClosePositionsAfterDates(Algo):
         ]
 
         # Check whether closed
-        is_closed = close_dates.loc[sec_names] <= target.now
+        is_closed = _localize_dates_like(close_dates.loc[sec_names], target.now) <= target.now
 
         # Close position
         for sec_name in is_closed[is_closed].index:
@@ -2559,7 +2566,7 @@ class RollPositionsAfterDates(Algo):
 
         # Build and validate the complete due transaction plan before mutation.
         due_rolls = roll_data.loc[sec_names]
-        due_rolls = due_rolls[due_rolls["date"] <= target.now]
+        due_rolls = due_rolls[_localize_dates_like(due_rolls["date"], target.now) <= target.now]
         for sec_name, sec_fields in due_rolls.iterrows():
             factor = sec_fields["factor"]
             factor_array = np.asarray(factor)
