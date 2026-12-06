@@ -2070,6 +2070,8 @@ class CouponPayingSecurity(FixedIncomeSecurity):
 
     Represents a coupon-paying security, where coupon payments adjust
     the capital of the parent. Coupons and costs must be passed in during setup.
+    They are quoted per unit, like prices, so payments are scaled by the
+    position and the multiplier, as for market value.
     Applicable coupon payments, holding-cost observations, and derived costs
     must be finite. Coupons are not applied while the position is zero.
 
@@ -2101,13 +2103,14 @@ class CouponPayingSecurity(FixedIncomeSecurity):
             * universe (DataFrame): DataFrame of prices with security's name as
               one of the columns.
             * coupons (DataFrame): Manatory DataFrame of coupon/carry amount with
-              the same schema as universe.
+              the same schema as universe. Amounts are per unit of price and are
+              scaled by the position and multiplier.
             * cost_long (DataFrame): Optional DataFrame containing the cost of
-              holding a unit long position in the security (i.e. funding), with
-              the same index as universe.
+              holding a long position in the security (i.e. funding) per unit of
+              price, with the same index as universe.
             * cost_short (DataFrame): Optional DataFrame containing the cost of
-              holding a unit short position in the security (i.e. repo), with
-              the same index as universe.
+              holding a short position in the security (i.e. repo) per unit of
+              price, with the same index as universe.
             * kwargs (dict): Dictionary of additional information needed by
               the strategy. In particular, often takes the form of a DataFrame
               of security level information (i.e. signals, risk, etc).
@@ -2169,7 +2172,8 @@ class CouponPayingSecurity(FixedIncomeSecurity):
                 raise ValueError(f"Holding cost must be finite for security {self.name} on {date}. Cannot update node value.") from None
             if not math.isfinite(cost):
                 raise ValueError(f"Holding cost must be finite for security {self.name} on {date}. Cannot update node value.")
-            holding_cost = abs(float(self._position)) * cost
+            # Costs are quoted per unit of price, like coupons, so scale by the multiplier.
+            holding_cost = abs(float(self._position) * float(self.multiplier)) * cost
             if not math.isfinite(holding_cost):
                 raise ValueError(f"Holding cost must be finite for security {self.name} on {date}. Cannot update node value.")
 
@@ -2192,7 +2196,8 @@ class CouponPayingSecurity(FixedIncomeSecurity):
         if not math.isfinite(coupon):
             raise ValueError(f"Coupon payment must be finite for security {self.name} on {date}. Cannot update node value.")
 
-        coupon_payment = float(self._position) * coupon
+        # Coupons are quoted per unit of price, so scale by the multiplier as for value.
+        coupon_payment = float(self._position) * coupon * float(self.multiplier)
         if not math.isfinite(coupon_payment):
             raise ValueError(f"Coupon payment must be finite for security {self.name} on {date}. Cannot update node value.")
 
