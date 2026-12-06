@@ -3412,6 +3412,50 @@ def test_limit_deltas_fixed_income_ignores_cash(limit, cash):
     assert strategy["b"].position == pytest.approx(700.0)
 
 
+@pytest.mark.parametrize("limit", [0.1, {"a": 0.1, "b": 0.1}])
+@pytest.mark.parametrize("security_type", [bt.FixedIncomeSecurity, bt.Security])
+@pytest.mark.parametrize(("initial_notional", "base", "expected"), [(50.0, 200.0, 70.0), (50.0, 50.0, 45.0), (-50.0, 200.0, -70.0)])
+def test_limit_deltas_fixed_income_explicit_notional(limit, security_type, initial_notional, base, expected):
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.FixedIncomeStrategy("s", children=[security_type("a", multiplier=5), security_type("b", multiplier=5)])
+    strategy.use_integer_positions(False)
+    strategy.setup(pd.DataFrame(2.0, index=dates, columns=["a", "b"]))
+    strategy.adjust(20000.0)
+    strategy.update(dates[0])
+    # FI notionals count units; ordinary security notionals include price and multiplier.
+    notional_per_unit = 1.0 if security_type is bt.FixedIncomeSecurity else 10.0
+    strategy["a"].transact(initial_notional / notional_per_unit)
+    strategy["b"].transact(initial_notional / notional_per_unit)
+    strategy.update(dates[0])
+
+    # The holdings are at their target mix, but not at the requested notional.
+    strategy.update(dates[1])
+    weight = 0.5 if initial_notional > 0 else -0.5
+    strategy.temp["notional_value"] = base
+    strategy.temp["weights"] = {"a": weight, "b": weight}
+    assert algos.LimitDeltas(limit)(strategy)
+    assert algos.Rebalance()(strategy)
+    assert strategy["a"].position == pytest.approx(expected / notional_per_unit)
+    assert strategy["b"].position == pytest.approx(expected / notional_per_unit)
+
+
+def test_limit_deltas_fixed_income_explicit_notional_backtest():
+    dates = pd.date_range("2024-01-01", periods=4)
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [algos.SetNotional("notionals"), algos.WeighSpecified(a=0.5, b=0.5), algos.LimitDeltas(0.1), algos.Rebalance()],
+        children=[bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b")],
+    )
+    prices = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    notionals = pd.Series(100.0, index=dates)
+    backtest = bt.Backtest(strategy, prices, additional_data={"notionals": notionals}, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    # Each day moves both weights of the requested base by at most the limit.
+    expected = pd.DataFrame({"a": [10.0, 20.0, 30.0, 40.0], "b": [10.0, 20.0, 30.0, 40.0]}, index=dates)
+    pd.testing.assert_frame_equal(backtest.strategy.positions.loc[dates], expected, check_freq=False, check_names=False)
+
+
 def test_rebalance_over_time():
     target = mock.MagicMock()
     rb = mock.MagicMock()
