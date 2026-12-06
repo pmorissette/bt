@@ -5926,6 +5926,68 @@ def test_fi_strategy_tree_rebalance_nested():
     assert p.capital == 0
 
 
+@pytest.mark.parametrize(
+    ("make_security", "position"),
+    [
+        pytest.param(lambda: SecurityBase("c1"), 20.0, id="security-base"),
+        pytest.param(lambda: bt.Security("c1"), 20.0, id="security"),
+        pytest.param(lambda: CouponPayingSecurity("c1", fixed_income=False), 20.0, id="coupon-market-value"),
+        pytest.param(lambda: FixedIncomeSecurity("c1"), 1000.0, id="quantity-notional"),
+    ],
+)
+def test_fi_strategy_transact_pushes_notional_to_children(make_security, position):
+    s = FixedIncomeStrategy("s", children=[make_security(), FixedIncomeSecurity("c2")])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=50.0)
+    coupons = pd.DataFrame(index=dts, columns=["c1", "c2"], data=0.0)
+    s.setup(data, coupons=coupons)
+    s.update(dts[0])
+
+    c1 = s["c1"]
+    c2 = s["c2"]
+    c1.transact(position / 2)
+    c2.transact(500)
+    assert c1.notional_value == pytest.approx(500.0)
+    assert s.notional_value == pytest.approx(1000.0)
+
+    # Each child takes its weight's share of the notional, whatever its notional type.
+    s.transact(1000)
+
+    assert c1.position == pytest.approx(position)
+    assert c1.notional_value == pytest.approx(1000.0)
+    assert c2.position == pytest.approx(1000.0)
+    assert s.notional_value == pytest.approx(2000.0)
+    assert s.value == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("security_type", [SecurityBase, bt.Security])
+def test_fi_strategy_rebalance_nested_market_value_notional(security_type):
+    sleeve = FixedIncomeStrategy("sleeve", children=[security_type("c1")])
+    s = FixedIncomeStrategy("s", children=[sleeve])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1"], data=50.0)
+    s.setup(data)
+    s.update(dts[0])
+
+    sleeve = s["sleeve"]
+    sleeve.transact(20, "c1")
+    assert sleeve.notional_value == pytest.approx(1000.0)
+
+    # Doubling the sleeve's notional target doubles its market value holding.
+    s.rebalance(1.0, "sleeve", base=2000.0)
+
+    assert sleeve["c1"].position == 40
+    assert sleeve.notional_value == pytest.approx(2000.0)
+    assert s.notional_value == pytest.approx(2000.0)
+    assert s.value == pytest.approx(0.0)
+
+    # Repeating the target trades nothing.
+    s.rebalance(1.0, "sleeve", base=2000.0)
+    assert sleeve["c1"].position == 40
+
+
 def test_fi_strategy_precision():
     N = 100
     children = [SecurityBase("c%i" % i) for i in range(N)]
