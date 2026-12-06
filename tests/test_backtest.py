@@ -396,6 +396,22 @@ def test_insolvent_strategy_still_goes_bankrupt(run_algo, integer_positions):
     assert (s.values.iloc[3:] == -500_000.0).all()
 
 
+@pytest.mark.parametrize(("last_prices", "child_price"), [([50.0, 55.0, 60.0], -50.0), ([0.0, 5.0, 10.0], -200.0)])
+def test_bankrupt_child_paper_portfolio_stays_flat(last_prices, child_price):
+    dates = pd.date_range("2024-06-03", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 100.0, *last_prices]}, index=dates)
+    child = bt.Strategy("child", [bt.algos.RunDaily(), bt.algos.SelectAll(), bt.algos.WeighSpecified(a=3.0), bt.algos.Rebalance()])
+    backtest = bt.Backtest(bt.Strategy("parent", children=[child]), prices, integer_positions=False, progress_bar=False)
+
+    backtest.run()
+
+    # The parent holds cash. Its child's paper portfolio has 30,000 shares and owes 2,000,000 before liquidation.
+    sleeve = backtest.strategy["child"]
+    assert (backtest.strategy.values == 1_000_000).all()
+    assert (sleeve.prices.loc[dates[2:]] == child_price).all()
+    assert sleeve._paper["a"].position == 0
+
+
 @pytest.mark.parametrize("integer_positions", [False, True])
 def test_bankruptcy_at_zero_price_flattens_before_the_algos_run(integer_positions):
     # Rebalance cannot allocate at a price of 0, so the bankruptcy must stop the Algos.
