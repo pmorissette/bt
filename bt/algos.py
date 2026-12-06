@@ -1922,7 +1922,8 @@ class CorporateActions(Algo):
 
     On a given date, a position on a security causes a cash inflow (when
     long) or outflow (when short) given by the size of the position times
-    the amount in the `dividends` dataframe. Cash adjustments are made on
+    the amount in the `dividends` dataframe and the security's multiplier,
+    as for its market value. Cash adjustments are made on
     the `ex` date given as input, since payment date information is not
     easily obtainable.
 
@@ -1938,8 +1939,8 @@ class CorporateActions(Algo):
 
     Args:
         * dividends (dataframe): dataframe of dividend amounts per unit of
-          security, indexed by `ex` date. Values should be 0.0 or NaN when
-          there is no dividend.
+          security, quoted like its price, indexed by `ex` date. Values should
+          be 0.0 or NaN when there is no dividend.
         * splits (dataframe): dataframe of split ratios from previous date.
           Values should be 1.0 or NaN when there is no split.
 
@@ -1994,7 +1995,9 @@ class CorporateActions(Algo):
                 if c in self.dividends.columns:
                     div = dividend_row[c]
                     if div != 0.0:
-                        div_inflow += div * target.children[c]._position
+                        # Dividends are per unit of price, so scale by the contract size.
+                        child = target.children[c]
+                        div_inflow += div * child._position * child.multiplier
 
             target.adjust(div_inflow, flow=False)
 

@@ -6200,6 +6200,32 @@ def test_corporate_actions():
     assert s["c3"].position == 100
 
 
+@pytest.mark.parametrize(("multiplier", "quantity"), [(1, 1000.0), (100, 10.0), (100, -10.0)])
+def test_corporate_actions_dividend_respects_security_multiplier(multiplier, quantity):
+    # The unadjusted price falls by the dividend on the ex date, so the dividend must offset
+    # the loss whether 1,000 shares are held as 1,000 units or as 10 lots of 100.
+    dates = pd.date_range("2024-01-01", periods=2)
+    data = pd.DataFrame({"a": [50.0, 48.0]}, index=dates)
+    dividends = pd.DataFrame({"a": [0.0, 2.0]}, index=dates)
+    splits = pd.DataFrame({"a": 1.0}, index=dates)
+    algo = algos.CorporateActions(dividends, splits)
+    target = bt.Strategy("target", children=[bt.Security("a", multiplier=multiplier)])
+    target.setup(data)
+    target.adjust(100_000.0)
+    target.update(dates[0])
+    target.transact(quantity, "a")
+    target.update(dates[0])
+    value = target.value
+    target.update(dates[1])
+
+    assert algo(target)
+
+    # 2.00 per share on 1,000 shares, received when long and paid when short.
+    direction = np.sign(quantity)
+    assert target.capital == pytest.approx(100_000.0 - direction * 50_000.0 + direction * 2_000.0)
+    assert target.value == pytest.approx(value)
+
+
 @pytest.mark.parametrize("action", ["split", "dividend"])
 @pytest.mark.parametrize("amount", [np.inf, -np.inf])
 @pytest.mark.parametrize("dtype", ["float64", "float32", "Float32"])
