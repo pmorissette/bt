@@ -13,7 +13,7 @@ import pandas as pd
 import sklearn.covariance
 
 import bt
-from bt.core import Algo, AlgoStack, SecurityBase, is_zero
+from bt.core import Algo, AlgoStack, SecurityBase, _promote_narrow_float, is_zero
 
 _DEFAULT_LOOKBACK = pd.DateOffset(months=3)
 _DEFAULT_LAG = pd.DateOffset(days=0)
@@ -1997,7 +1997,7 @@ class CorporateActions(Algo):
                     if div != 0.0:
                         # Dividends are per unit of price, so scale by the contract size.
                         child = target.children[c]
-                        div_inflow += div * child._position * child.multiplier
+                        div_inflow += _promote_narrow_float(div * child._position) * _promote_narrow_float(child.multiplier)
 
             target.adjust(div_inflow, flow=False)
 

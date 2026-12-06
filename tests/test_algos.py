@@ -6226,6 +6226,30 @@ def test_corporate_actions_dividend_respects_security_multiplier(multiplier, qua
     assert target.value == pytest.approx(value)
 
 
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+@pytest.mark.parametrize("quantity", [10_000.0, -10_000.0])
+def test_corporate_actions_dividend_multiplier_avoids_narrow_overflow(dtype, quantity):
+    dates = pd.date_range("2024-01-01", periods=2)
+    target = bt.Strategy("target", children=[bt.Security("a", multiplier=100)])
+    target.setup(pd.DataFrame({"a": [50.0, 48.0]}, index=dates))
+    target.adjust(100_000_000.0)
+    target.update(dates[0])
+    target.transact(quantity, "a")
+    target.update(dates[0])
+    value = target.value
+    target.update(dates[1])
+    capital = target.capital
+    dividends = pd.DataFrame({"a": [0.0, 2.0]}, index=dates, dtype=dtype)
+    algo = algos.CorporateActions(dividends, pd.DataFrame())
+
+    # The per-lot payment fits in float16, but scaling it by 100 does not.
+    with np.errstate(over="raise", invalid="raise"):
+        assert algo(target)
+
+    assert target.capital == pytest.approx(capital + 2.0 * quantity * 100)
+    assert target.value == pytest.approx(value)
+
+
 @pytest.mark.parametrize("action", ["split", "dividend"])
 @pytest.mark.parametrize("amount", [np.inf, -np.inf])
 @pytest.mark.parametrize("dtype", ["float64", "float32", "Float32"])
