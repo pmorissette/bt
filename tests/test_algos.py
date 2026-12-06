@@ -1553,6 +1553,21 @@ def test_select_these():
     assert "c2" in selected
 
 
+@pytest.mark.parametrize("flags", [{}, {"include_no_data": True}, {"include_negative": True}])
+def test_select_these_accepts_tuple_of_tickers(flags):
+    s = bt.Strategy("s")
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100.0)
+
+    s.setup(data)
+    s.update(dts[0])
+
+    algo = algos.SelectThese(("c1", "c2"), **flags)
+    assert algo(s)
+    assert list(s.temp["selected"]) == ["c1", "c2"]
+
+
 def test_select_where_all():
     s = bt.Strategy("s")
 

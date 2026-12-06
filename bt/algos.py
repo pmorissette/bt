@@ -529,6 +529,9 @@ class RunEveryNPeriods(Algo):
 
 def _select_by_price(prices, candidates, include_no_data, include_negative):
     """Return labels allowed by the independent data and price-sign flags."""
+    if isinstance(candidates, tuple):
+        # pandas reads a tuple as one multi-level key, not as a list of labels.
+        candidates = list(candidates)
     if include_no_data:
         prices = prices.reindex(candidates)
     else:
