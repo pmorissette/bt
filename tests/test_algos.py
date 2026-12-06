@@ -700,6 +700,42 @@ def test_run_if_out_of_bounds_preserves_omitted_zero_weight_hedges(hedge_type: t
     assert strategy["hedge"].position == -2
 
 
+@pytest.mark.parametrize("security_type", [bt.FixedIncomeSecurity, bt.Security])
+@pytest.mark.parametrize(("base", "expected"), [(100.0, False), (105.0, False), (200.0, True), (50.0, True)])
+def test_run_if_out_of_bounds_fixed_income_explicit_notional(security_type, base, expected):
+    date = pd.Timestamp("2020-01-01")
+    strategy = bt.FixedIncomeStrategy("s", children=[security_type("a", multiplier=5), security_type("b", multiplier=5)])
+    strategy.use_integer_positions(False)
+    strategy.setup(pd.DataFrame(2.0, index=[date], columns=["a", "b"]))
+    strategy.adjust(20000.0)
+    strategy.update(date)
+    strategy.temp["notional_value"] = 100.0
+    strategy.temp["weights"] = {"a": 0.5, "b": 0.5}
+    assert algos.Rebalance()(strategy)
+    assert not algos.RunIfOutOfBounds(0.1)(strategy)
+
+    # The mix still matches, so only the requested base can move the holdings off target.
+    strategy.temp["notional_value"] = base
+    assert algos.RunIfOutOfBounds(0.1)(strategy) is expected
+
+
+def test_run_if_out_of_bounds_fixed_income_explicit_notional_backtest():
+    dates = pd.date_range("2020-01-01", periods=4)
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [algos.SetNotional("notionals"), algos.WeighSpecified(a=0.5, b=0.5), algos.RunIfOutOfBounds(0.1), algos.Rebalance()],
+        children=[bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b")],
+    )
+    prices = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    notionals = pd.Series([100.0, 100.0, 200.0, 200.0], index=dates)
+    backtest = bt.Backtest(strategy, prices, additional_data={"notionals": notionals}, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    # The doubled base is out of bounds, so the holdings follow it as Rebalance alone would.
+    expected = pd.DataFrame({"a": [50.0, 50.0, 100.0, 100.0], "b": [50.0, 50.0, 100.0, 100.0]}, index=dates)
+    pd.testing.assert_frame_equal(backtest.strategy.positions.loc[dates], expected, check_freq=False, check_names=False)
+
+
 def test_run_if_out_of_bounds_allows_sparse_target_rotation():
     dates = pd.date_range("2020-01-01", periods=2)
     prices = pd.DataFrame(100.0, index=dates, columns=["A", "B"])
