@@ -2123,6 +2123,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    For ordinary strategies reserving cash, targets and limits are relative to</span>
 <span class="sd">    the investable portion, as in Rebalance. Fixed-income strategies ignore cash.</span>
 <span class="sd">    A full cash reserve still closes positions immediately when rebalanced.</span>
+<span class="sd">    For fixed-income strategies given a positive notional_value, targets and</span>
+<span class="sd">    limits are relative to that base, as in Rebalance; run SetNotional first.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * limit (float, dict, DataFrame, str): A global limit, a dict of</span>
@@ -2136,6 +2138,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Requires:</span>
 <span class="sd">        * weights</span>
+<span class="sd">        * notional_value (optional): fixed-income base for interpreting weights,</span>
+<span class="sd">          as in Rebalance.</span>
 
 <span class="sd">    """</span>
 
@@ -2161,10 +2165,15 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># Rebalance handles full cash by closing positions immediately.</span>
             <span class="k">if</span> <span class="n">scale</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
                 <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="c1"># Rebalance sizes FI targets on the requested base; compare current holdings on it too.</span>
+        <span class="n">notional_base</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"notional_value"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span> <span class="k">else</span> <span class="mf">0.0</span>
 
         <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">all_keys</span><span class="p">:</span>
             <span class="n">tgt</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
-            <span class="n">cur</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">k</span><span class="p">]</span><span class="o">.</span><span class="n">weight</span> <span class="o">/</span> <span class="n">scale</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span> <span class="k">else</span> <span class="mf">0.0</span>
+            <span class="n">cur</span> <span class="o">=</span> <span class="mf">0.0</span>
+            <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
+                <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+                <span class="n">cur</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">notional_value</span><span class="p">)</span> <span class="o">/</span> <span class="n">notional_base</span> <span class="k">if</span> <span class="n">notional_base</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">/</span> <span class="n">scale</span>
             <span class="n">delta</span> <span class="o">=</span> <span class="n">tgt</span> <span class="o">-</span> <span class="n">cur</span>
 
             <span class="c1"># check if we need to limit</span>

@@ -238,7 +238,9 @@ use this Algo with a limit of 0.1, the new target weight will
 be 90% instead of 0%.</p>
 <p>For ordinary strategies reserving cash, targets and limits are relative to
 the investable portion, as in Rebalance. Fixed-income strategies ignore cash.
-A full cash reserve still closes positions immediately when rebalanced.</p>
+A full cash reserve still closes positions immediately when rebalanced.
+For fixed-income strategies given a positive notional_value, targets and
+limits are relative to that base, as in Rebalance; run SetNotional first.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>limit</strong> (<em>*</em>) – A global limit, a dict of
@@ -255,6 +257,8 @@ missing securities have no limit. A missing date skips the rebalance.</p>
 </dd>
 <dt>Requires:</dt><dd><ul class="simple">
 <li><p>weights</p></li>
+<li><p>notional_value (optional): fixed-income base for interpreting weights,
+as in Rebalance.</p></li>
 </ul>
 </dd>
 </dl>
