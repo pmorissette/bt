@@ -457,7 +457,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sklearn.covariance</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">bt</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">bt.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">Algo</span><span class="p">,</span> <span class="n">AlgoStack</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">,</span> <span class="n">is_zero</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">bt.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">Algo</span><span class="p">,</span> <span class="n">AlgoStack</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">,</span> <span class="n">_promote_narrow_float</span><span class="p">,</span> <span class="n">is_zero</span>
 
 <span class="n">_DEFAULT_LOOKBACK</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
 <span class="n">_DEFAULT_LAG</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
@@ -2515,7 +2515,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    On a given date, a position on a security causes a cash inflow (when</span>
 <span class="sd">    long) or outflow (when short) given by the size of the position times</span>
-<span class="sd">    the amount in the `dividends` dataframe. Cash adjustments are made on</span>
+<span class="sd">    the amount in the `dividends` dataframe and the security's multiplier,</span>
+<span class="sd">    as for its market value. Cash adjustments are made on</span>
 <span class="sd">    the `ex` date given as input, since payment date information is not</span>
 <span class="sd">    easily obtainable.</span>
 
@@ -2531,8 +2532,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * dividends (dataframe): dataframe of dividend amounts per unit of</span>
-<span class="sd">          security, indexed by `ex` date. Values should be 0.0 or NaN when</span>
-<span class="sd">          there is no dividend.</span>
+<span class="sd">          security, quoted like its price, indexed by `ex` date. Values should</span>
+<span class="sd">          be 0.0 or NaN when there is no dividend.</span>
 <span class="sd">        * splits (dataframe): dataframe of split ratios from previous date.</span>
 <span class="sd">          Values should be 1.0 or NaN when there is no split.</span>
 
@@ -2587,7 +2588,9 @@ window.runMermaid = runMermaid;</script>
                 <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
                     <span class="n">div</span> <span class="o">=</span> <span class="n">dividend_row</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
                     <span class="k">if</span> <span class="n">div</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">:</span>
-                        <span class="n">div_inflow</span> <span class="o">+=</span> <span class="n">div</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">_position</span>
+                        <span class="c1"># Dividends are per unit of price, so scale by the contract size.</span>
+                        <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
+                        <span class="n">div_inflow</span> <span class="o">+=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">div</span> <span class="o">*</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span><span class="p">)</span> <span class="o">*</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">multiplier</span><span class="p">)</span>
 
             <span class="n">target</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">div_inflow</span><span class="p">,</span> <span class="n">flow</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
