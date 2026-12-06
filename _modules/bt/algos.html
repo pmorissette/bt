@@ -1042,6 +1042,9 @@ window.runMermaid = runMermaid;</script>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_select_by_price</span><span class="p">(</span><span class="n">prices</span><span class="p">,</span> <span class="n">candidates</span><span class="p">,</span> <span class="n">include_no_data</span><span class="p">,</span> <span class="n">include_negative</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Return labels allowed by the independent data and price-sign flags."""</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">candidates</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">):</span>
+        <span class="c1"># pandas reads a tuple as one multi-level key, not as a list of labels.</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">candidates</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">include_no_data</span><span class="p">:</span>
         <span class="n">prices</span> <span class="o">=</span> <span class="n">prices</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">candidates</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
