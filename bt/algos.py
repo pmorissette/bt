@@ -1548,6 +1548,8 @@ class LimitDeltas(Algo):
     For ordinary strategies reserving cash, targets and limits are relative to
     the investable portion, as in Rebalance. Fixed-income strategies ignore cash.
     A full cash reserve still closes positions immediately when rebalanced.
+    For fixed-income strategies given a positive notional_value, targets and
+    limits are relative to that base, as in Rebalance; run SetNotional first.
 
     Args:
         * limit (float, dict, DataFrame, str): A global limit, a dict of
@@ -1561,6 +1563,8 @@ class LimitDeltas(Algo):
 
     Requires:
         * weights
+        * notional_value (optional): fixed-income base for interpreting weights,
+          as in Rebalance.
 
     """
 
@@ -1586,10 +1590,15 @@ class LimitDeltas(Algo):
             # Rebalance handles full cash by closing positions immediately.
             if scale == 0.0:
                 scale = 1.0
+        # Rebalance sizes FI targets on the requested base; compare current holdings on it too.
+        notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
 
         for k in all_keys:
             tgt = tw.get(k, 0.0)
-            cur = target.children[k].weight / scale if k in target.children else 0.0
+            cur = 0.0
+            if k in target.children:
+                child = target.children[k]
+                cur = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
             delta = tgt - cur
 
             # check if we need to limit
