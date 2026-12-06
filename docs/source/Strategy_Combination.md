@@ -148,7 +148,7 @@ height: 253px
 ---
 ```
 
-In order to get the weights of each strategy, you can run each strategy, get the prices for each strategy, combine them into one price dataframe, run the combined strategy on the new data set.
+To see the combined portfolio’s weights by strategy, run each strategy separately and combine its full price history on the original market dates. This keeps each strategy in the portfolio while it holds cash during warmup. The result prices used for performance statistics can start later.
 
 ```python
 strategy_names = np.array(
@@ -214,7 +214,7 @@ height: 320px
 ```
 
 ```python
-merged_prices_df = bt.merge(results[0].prices,results[1].prices)
+merged_prices_df = pd.DataFrame({t.name: t.strategy.prices.loc[pdf.index] for t in tests})
 
 combined_strategy = bt.Strategy(
     'Combined',
@@ -243,8 +243,8 @@ res.plot();
 ```{image} _static/Strategy_Combination_12_0.png
 ---
 class: pynb
-width: 879px
-height: 320px
+width: 877px
+height: 323px
 ---
 ```
 
@@ -255,8 +255,8 @@ res.get_security_weights().plot();
 ```{image} _static/Strategy_Combination_13_0.png
 ---
 class: pynb
-width: 373px
-height: 251px
+width: 372px
+height: 253px
 ---
 ```
 
