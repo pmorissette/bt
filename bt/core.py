@@ -1096,7 +1096,14 @@ class StrategyBase(Node):
             # push allocation down to children if any
             # use _weight to avoid triggering an update
             if self.children is not None:
-                [c.transact(_promote_narrow_float(q) * c._weight, update=False) for c in self._childrenv]
+                for c in self._childrenv:
+                    amount = _promote_narrow_float(q) * c._weight
+                    # A fixed income weight is a share of notional. Children whose
+                    # notional is market value take that share as capital, as in rebalance.
+                    if self.fixed_income and not c.fixed_income:
+                        c.allocate(amount, update=False)
+                    else:
+                        c.transact(amount, update=False)
 
             # mark as stale if update requested
             if update:
@@ -1684,7 +1691,9 @@ class SecurityBase(Node):
         self._values_arr[inow] = self._value
         self._notl_values_arr[inow] = self._notl_value
 
-        if is_zero(self._weight) and is_zero(self._position):
+        # Parents skip idle securities, so stay active until this step's bid/offer
+        # paid has been reset. Later updates of the step must still include it.
+        if is_zero(self._weight) and is_zero(self._position) and is_zero(self._bidoffer_paid):
             self._needupdate = False
 
         # save outlay to outlays

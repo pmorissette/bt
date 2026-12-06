@@ -5926,6 +5926,68 @@ def test_fi_strategy_tree_rebalance_nested():
     assert p.capital == 0
 
 
+@pytest.mark.parametrize(
+    ("make_security", "position"),
+    [
+        pytest.param(lambda: SecurityBase("c1"), 20.0, id="security-base"),
+        pytest.param(lambda: bt.Security("c1"), 20.0, id="security"),
+        pytest.param(lambda: CouponPayingSecurity("c1", fixed_income=False), 20.0, id="coupon-market-value"),
+        pytest.param(lambda: FixedIncomeSecurity("c1"), 1000.0, id="quantity-notional"),
+    ],
+)
+def test_fi_strategy_transact_pushes_notional_to_children(make_security, position):
+    s = FixedIncomeStrategy("s", children=[make_security(), FixedIncomeSecurity("c2")])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=50.0)
+    coupons = pd.DataFrame(index=dts, columns=["c1", "c2"], data=0.0)
+    s.setup(data, coupons=coupons)
+    s.update(dts[0])
+
+    c1 = s["c1"]
+    c2 = s["c2"]
+    c1.transact(position / 2)
+    c2.transact(500)
+    assert c1.notional_value == pytest.approx(500.0)
+    assert s.notional_value == pytest.approx(1000.0)
+
+    # Each child takes its weight's share of the notional, whatever its notional type.
+    s.transact(1000)
+
+    assert c1.position == pytest.approx(position)
+    assert c1.notional_value == pytest.approx(1000.0)
+    assert c2.position == pytest.approx(1000.0)
+    assert s.notional_value == pytest.approx(2000.0)
+    assert s.value == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("security_type", [SecurityBase, bt.Security])
+def test_fi_strategy_rebalance_nested_market_value_notional(security_type):
+    sleeve = FixedIncomeStrategy("sleeve", children=[security_type("c1")])
+    s = FixedIncomeStrategy("s", children=[sleeve])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1"], data=50.0)
+    s.setup(data)
+    s.update(dts[0])
+
+    sleeve = s["sleeve"]
+    sleeve.transact(20, "c1")
+    assert sleeve.notional_value == pytest.approx(1000.0)
+
+    # Doubling the sleeve's notional target doubles its market value holding.
+    s.rebalance(1.0, "sleeve", base=2000.0)
+
+    assert sleeve["c1"].position == 40
+    assert sleeve.notional_value == pytest.approx(2000.0)
+    assert s.notional_value == pytest.approx(2000.0)
+    assert s.value == pytest.approx(0.0)
+
+    # Repeating the target trades nothing.
+    s.rebalance(1.0, "sleeve", base=2000.0)
+    assert sleeve["c1"].position == 40
+
+
 def test_fi_strategy_precision():
     N = 100
     children = [SecurityBase("c%i" % i) for i in range(N)]
@@ -6028,6 +6090,61 @@ def test_fi_strategy_bidoffer():
     assert s.notional_value == 100 * 200 + 100 * 100
     new_value = s.value
     assert s.price == old_price + 100 * (new_value - old_value) / old_notional
+
+
+@pytest.mark.parametrize("hedge_type", [HedgeSecurity, CouponPayingHedgeSecurity])
+def test_fi_strategy_bidoffer_paid_includes_closed_hedge(hedge_type):
+    s = FixedIncomeStrategy("s", children=[FixedIncomeSecurity("b"), hedge_type("h")])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["b", "h"], data=100.0)
+    bidoffer = pd.DataFrame(index=dts, columns=["b", "h"], data=1.0)
+    coupons = pd.DataFrame(index=dts, columns=["b", "h"], data=0.0)
+    s.setup(data, bidoffer=bidoffer, coupons=coupons)
+    s.update(dts[0])
+
+    b = s["b"]
+    h = s["h"]
+    b.transact(100)
+    h.transact(-100)
+    s.update(dts[1])
+
+    # Close the hedge and value the strategy, then trade again in the same step.
+    s.close("h")
+    assert s.bidoffer_paid == pytest.approx(50.0)
+    b.transact(100)
+
+    assert h.bidoffer_paid == pytest.approx(50.0)
+    assert b.bidoffer_paid == pytest.approx(50.0)
+    assert s.bidoffer_paid == pytest.approx(100.0)
+    assert s.bidoffers_paid.iloc[1] == pytest.approx(100.0)
+    assert s.value == pytest.approx(-200.0)
+
+    s.update(dts[2])
+    assert s.bidoffer_paid == pytest.approx(0.0)
+    assert h.bidoffers_paid.iloc[2] == pytest.approx(0.0)
+
+
+def test_strategy_bidoffer_paid_includes_same_step_round_trip():
+    s = Strategy("s", children=["a", "b"])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["a", "b"], data=100.0)
+    bidoffer = pd.DataFrame(index=dts, columns=["a", "b"], data=1.0)
+    s.setup(data, bidoffer=bidoffer)
+    s.adjust(1000)
+    s.update(dts[0])
+
+    # A round trip leaves no position but pays the spread on 20 units.
+    s.transact(10, "a")
+    s.transact(-10, "a")
+    assert s.bidoffer_paid == pytest.approx(10.0)
+    s.transact(5, "b")
+
+    assert s["a"].bidoffer_paid == pytest.approx(10.0)
+    assert s.bidoffer_paid == pytest.approx(12.5)
+    assert s.bidoffers_paid.iloc[0] == pytest.approx(12.5)
+    assert s.value == pytest.approx(1000 - 12.5)
 
 
 def test_strategy_combined_universe_regression():
