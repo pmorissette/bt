@@ -483,6 +483,13 @@ window.runMermaid = runMermaid;</script>
     <span class="k">return</span> <span class="n">date</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_localize_dates_like</span><span class="p">(</span><span class="n">dates</span><span class="p">,</span> <span class="n">now</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Read a naive datetime Series in the time zone of tz-aware backtest dates."""</span>
+    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">now</span><span class="p">,</span> <span class="s2">"tzinfo"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dates</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span> <span class="ow">and</span> <span class="n">dates</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"M"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">dates</span><span class="o">.</span><span class="n">dt</span><span class="o">.</span><span class="n">tz_localize</span><span class="p">(</span><span class="n">now</span><span class="o">.</span><span class="n">tzinfo</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">dates</span>
+
+
 <div class="viewcode-block" id="PrintDate">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.PrintDate">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">PrintDate</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
@@ -3119,7 +3126,7 @@ window.runMermaid = runMermaid;</script>
         <span class="p">]</span>
 
         <span class="c1"># Check whether closed</span>
-        <span class="n">is_closed</span> <span class="o">=</span> <span class="n">close_dates</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">sec_names</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
+        <span class="n">is_closed</span> <span class="o">=</span> <span class="n">_localize_dates_like</span><span class="p">(</span><span class="n">close_dates</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">sec_names</span><span class="p">],</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
 
         <span class="c1"># Close position</span>
         <span class="k">for</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">is_closed</span><span class="p">[</span><span class="n">is_closed</span><span class="p">]</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
@@ -3179,7 +3186,7 @@ window.runMermaid = runMermaid;</script>
 
         <span class="c1"># Build and validate the complete due transaction plan before mutation.</span>
         <span class="n">due_rolls</span> <span class="o">=</span> <span class="n">roll_data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">sec_names</span><span class="p">]</span>
-        <span class="n">due_rolls</span> <span class="o">=</span> <span class="n">due_rolls</span><span class="p">[</span><span class="n">due_rolls</span><span class="p">[</span><span class="s2">"date"</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
+        <span class="n">due_rolls</span> <span class="o">=</span> <span class="n">due_rolls</span><span class="p">[</span><span class="n">_localize_dates_like</span><span class="p">(</span><span class="n">due_rolls</span><span class="p">[</span><span class="s2">"date"</span><span class="p">],</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
         <span class="k">for</span> <span class="n">sec_name</span><span class="p">,</span> <span class="n">sec_fields</span> <span class="ow">in</span> <span class="n">due_rolls</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
             <span class="n">factor</span> <span class="o">=</span> <span class="n">sec_fields</span><span class="p">[</span><span class="s2">"factor"</span><span class="p">]</span>
             <span class="n">factor_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">factor</span><span class="p">)</span>
