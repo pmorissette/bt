@@ -6092,6 +6092,61 @@ def test_fi_strategy_bidoffer():
     assert s.price == old_price + 100 * (new_value - old_value) / old_notional
 
 
+@pytest.mark.parametrize("hedge_type", [HedgeSecurity, CouponPayingHedgeSecurity])
+def test_fi_strategy_bidoffer_paid_includes_closed_hedge(hedge_type):
+    s = FixedIncomeStrategy("s", children=[FixedIncomeSecurity("b"), hedge_type("h")])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["b", "h"], data=100.0)
+    bidoffer = pd.DataFrame(index=dts, columns=["b", "h"], data=1.0)
+    coupons = pd.DataFrame(index=dts, columns=["b", "h"], data=0.0)
+    s.setup(data, bidoffer=bidoffer, coupons=coupons)
+    s.update(dts[0])
+
+    b = s["b"]
+    h = s["h"]
+    b.transact(100)
+    h.transact(-100)
+    s.update(dts[1])
+
+    # Close the hedge and value the strategy, then trade again in the same step.
+    s.close("h")
+    assert s.bidoffer_paid == pytest.approx(50.0)
+    b.transact(100)
+
+    assert h.bidoffer_paid == pytest.approx(50.0)
+    assert b.bidoffer_paid == pytest.approx(50.0)
+    assert s.bidoffer_paid == pytest.approx(100.0)
+    assert s.bidoffers_paid.iloc[1] == pytest.approx(100.0)
+    assert s.value == pytest.approx(-200.0)
+
+    s.update(dts[2])
+    assert s.bidoffer_paid == pytest.approx(0.0)
+    assert h.bidoffers_paid.iloc[2] == pytest.approx(0.0)
+
+
+def test_strategy_bidoffer_paid_includes_same_step_round_trip():
+    s = Strategy("s", children=["a", "b"])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["a", "b"], data=100.0)
+    bidoffer = pd.DataFrame(index=dts, columns=["a", "b"], data=1.0)
+    s.setup(data, bidoffer=bidoffer)
+    s.adjust(1000)
+    s.update(dts[0])
+
+    # A round trip leaves no position but pays the spread on 20 units.
+    s.transact(10, "a")
+    s.transact(-10, "a")
+    assert s.bidoffer_paid == pytest.approx(10.0)
+    s.transact(5, "b")
+
+    assert s["a"].bidoffer_paid == pytest.approx(10.0)
+    assert s.bidoffer_paid == pytest.approx(12.5)
+    assert s.bidoffers_paid.iloc[0] == pytest.approx(12.5)
+    assert s.value == pytest.approx(1000 - 12.5)
+
+
 def test_strategy_combined_universe_regression():
     """This test checks for regressions with children strategies of a parent strategy,
     and how those related to underlying securities"""
