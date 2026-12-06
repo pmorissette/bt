@@ -960,7 +960,7 @@ class StrategyBase(Node):
                 self._paper._in_bootstrap = bootstrap
                 try:
                     self._paper.update(date)
-                    if not bootstrap:
+                    if not bootstrap and not self._paper.bankrupt:
                         self._paper.run()
                     self._paper.update(date)
                 finally:
