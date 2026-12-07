@@ -946,7 +946,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    weights to the investable portion of total value and is checked against the</span>
 <span class="sd">    strategy's actual cash fraction. Fixed-income strategies ignore ``cash``.</span>
 <span class="sd">    A zero-value ordinary strategy is within its cash target only when its</span>
-<span class="sd">    capital is also zero.</span>
+<span class="sd">    capital is also zero. For fixed-income strategies given a positive</span>
+<span class="sd">    ``notional_value``, current weights are measured against that base, as in</span>
+<span class="sd">    Rebalance; run SetNotional first.</span>
 
 <span class="sd">    A strategy where rebalancing is performed quarterly or whenever any</span>
 <span class="sd">    security's weight deviates by more than 20% could be implemented by:</span>
@@ -958,6 +960,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Requires:</span>
 <span class="sd">        * Weights</span>
+<span class="sd">        * notional_value (optional): fixed-income base for interpreting weights,</span>
+<span class="sd">          as in Rebalance.</span>
 
 <span class="sd">    """</span>
 
@@ -973,10 +977,15 @@ window.runMermaid = runMermaid;</script>
         <span class="n">target_scale</span> <span class="o">=</span> <span class="mf">1.0</span>
         <span class="k">if</span> <span class="s2">"cash"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span><span class="p">:</span>
             <span class="n">target_scale</span> <span class="o">-=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"cash"</span><span class="p">]</span>
+        <span class="c1"># Rebalance sizes FI targets on the requested base; compare current holdings on it too.</span>
+        <span class="n">notional_base</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"notional_value"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span> <span class="k">else</span> <span class="mf">0.0</span>
 
         <span class="c1"># Rebalance treats names missing from either side as zero weight.</span>
         <span class="k">for</span> <span class="n">cname</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="o">|</span> <span class="n">targets</span><span class="o">.</span><span class="n">keys</span><span class="p">():</span>
-            <span class="n">current_weight</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">cname</span><span class="p">]</span><span class="o">.</span><span class="n">weight</span> <span class="k">if</span> <span class="n">cname</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span> <span class="k">else</span> <span class="mf">0.0</span>
+            <span class="n">current_weight</span> <span class="o">=</span> <span class="mf">0.0</span>
+            <span class="k">if</span> <span class="n">cname</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
+                <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">cname</span><span class="p">]</span>
+                <span class="n">current_weight</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">notional_value</span><span class="p">)</span> <span class="o">/</span> <span class="n">notional_base</span> <span class="k">if</span> <span class="n">notional_base</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span>
             <span class="n">target_weight</span> <span class="o">=</span> <span class="n">targets</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cname</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">target_scale</span>
             <span class="k">if</span> <span class="n">target_weight</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">current_weight</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>

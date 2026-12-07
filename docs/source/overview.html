@@ -731,7 +731,9 @@ For ordinary strategies, an optional <code class="docutils literal notranslate">
 weights to the investable portion of total value and is checked against the
 strategy’s actual cash fraction. Fixed-income strategies ignore <code class="docutils literal notranslate"><span class="pre">cash</span></code>.
 A zero-value ordinary strategy is within its cash target only when its
-capital is also zero.</p>
+capital is also zero. For fixed-income strategies given a positive
+<code class="docutils literal notranslate"><span class="pre">notional_value</span></code>, current weights are measured against that base, as in
+Rebalance; run SetNotional first.</p>
 <p>A strategy where rebalancing is performed quarterly or whenever any
 security’s weight deviates by more than 20% could be implemented by:</p>
 <blockquote>
@@ -745,6 +747,8 @@ security’s weight deviates by more than 20% could be implemented by:</p>
 <dl class="simple">
 <dt>Requires:</dt><dd><ul class="simple">
 <li><p>Weights</p></li>
+<li><p>notional_value (optional): fixed-income base for interpreting weights,
+as in Rebalance.</p></li>
 </ul>
 </dd>
 </dl>
