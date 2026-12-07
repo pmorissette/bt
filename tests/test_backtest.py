@@ -408,6 +408,33 @@ def test_split_date_transaction_reports_only_the_fill(bidoffer):
     assert backtest.strategy["a"].position == position
 
 
+@pytest.mark.parametrize("ratios", [(2.0, 3.0), (2.0, 0.5)])
+@pytest.mark.parametrize("quantity", [0.0, 5.0])
+def test_transaction_report_accumulates_same_date_splits(ratios, quantity):
+    dates = pd.date_range("2024-01-01", periods=2)
+    factor = ratios[0] * ratios[1]
+    actions = [bt.algos.CorporateActions(pd.DataFrame(), pd.DataFrame({"a": [1.0, ratio]}, index=dates)) for ratio in ratios]
+    strategy = bt.Strategy("s", actions, children=[bt.Security("a")])
+    strategy.setup(pd.DataFrame({"a": [60.0, 60.0 / factor]}, index=dates), bidoffer={})
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(10.0, "a")
+    strategy.update(dates[0])
+
+    # Both actions change the position before the same bar's real fill.
+    strategy.update(dates[1])
+    strategy["a"].transact(quantity, price=60.0 / factor + 0.5)
+    transactions = strategy.get_transactions()
+
+    assert transactions.loc[(dates[0], "a"), "quantity"] == 10.0
+    assert strategy["a"].position == 10.0 * factor + quantity
+    if quantity:
+        assert transactions.loc[(dates[1], "a"), "quantity"] == quantity
+        assert transactions.loc[(dates[1], "a"), "price"] == 60.0 / factor + 0.5
+    else:
+        assert transactions.index.tolist() == [(dates[0], "a")]
+
+
 def test_split_is_not_reported_for_sleeves_sharing_a_security():
     dates = pd.date_range("2024-06-03", periods=4)
     # A 3-for-1 split on the third date.
