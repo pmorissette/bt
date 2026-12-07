@@ -2499,6 +2499,8 @@ transact on a sparse set of children.</p></li>
 
 <p>Represents a coupon-paying security, where coupon payments adjust
 the capital of the parent. Coupons and costs must be passed in during setup.
+They are quoted per unit, like prices, so payments are scaled by the
+position and the multiplier, as for market value.
 Applicable coupon payments, holding-cost observations, and derived costs
 must be finite. Coupons are not applied while the position is zero.</p>
 <div class="admonition note">
@@ -2543,13 +2545,14 @@ ending cash or value.</p>
 <li><p><strong>universe</strong> (<em>*</em>) – DataFrame of prices with security’s name as
 one of the columns.</p></li>
 <li><p><strong>coupons</strong> (<em>*</em>) – Manatory DataFrame of coupon/carry amount with
-the same schema as universe.</p></li>
+the same schema as universe. Amounts are per unit of price and are
+scaled by the position and multiplier.</p></li>
 <li><p><strong>cost_long</strong> (<em>*</em>) – Optional DataFrame containing the cost of
-holding a unit long position in the security (i.e. funding), with
-the same index as universe.</p></li>
+holding a long position in the security (i.e. funding) per unit of
+price, with the same index as universe.</p></li>
 <li><p><strong>cost_short</strong> (<em>*</em>) – Optional DataFrame containing the cost of
-holding a unit short position in the security (i.e. repo), with
-the same index as universe.</p></li>
+holding a short position in the security (i.e. repo) per unit of
+price, with the same index as universe.</p></li>
 <li><p><strong>kwargs</strong> (<em>*</em>) – Dictionary of additional information needed by
 the strategy. In particular, often takes the form of a DataFrame
 of security level information (i.e. signals, risk, etc).</p></li>
