@@ -437,7 +437,9 @@ class RunIfOutOfBounds(Algo):
     weights to the investable portion of total value and is checked against the
     strategy's actual cash fraction. Fixed-income strategies ignore ``cash``.
     A zero-value ordinary strategy is within its cash target only when its
-    capital is also zero.
+    capital is also zero. For fixed-income strategies given a positive
+    ``notional_value``, current weights are measured against that base, as in
+    Rebalance; run SetNotional first.
 
     A strategy where rebalancing is performed quarterly or whenever any
     security's weight deviates by more than 20% could be implemented by:
@@ -449,6 +451,8 @@ class RunIfOutOfBounds(Algo):
 
     Requires:
         * Weights
+        * notional_value (optional): fixed-income base for interpreting weights,
+          as in Rebalance.
 
     """
 
@@ -464,10 +468,15 @@ class RunIfOutOfBounds(Algo):
         target_scale = 1.0
         if "cash" in target.temp and not target.fixed_income:
             target_scale -= target.temp["cash"]
+        # Rebalance sizes FI targets on the requested base; compare current holdings on it too.
+        notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
 
         # Rebalance treats names missing from either side as zero weight.
         for cname in target.children.keys() | targets.keys():
-            current_weight = target.children[cname].weight if cname in target.children else 0.0
+            current_weight = 0.0
+            if cname in target.children:
+                child = target.children[cname]
+                current_weight = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight
             target_weight = targets.get(cname, 0.0) * target_scale
             if target_weight == 0:
                 if current_weight != 0:
