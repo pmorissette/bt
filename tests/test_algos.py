@@ -5116,6 +5116,30 @@ def test_replayed_transactions_preserve_minimum_boundary(algo_name, timezone):
 
 
 @pytest.mark.parametrize("algo_name", ["replay", "rfq"])
+def test_replayed_transactions_with_tz_aware_dates(algo_name):
+    dates = pd.date_range("2024-01-01", periods=3, tz="America/New_York")
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    transactions = pd.DataFrame(
+        [(pd.Timestamp("2024-01-01"), "a", 2.0, 100.0), (pd.Timestamp("2024-01-02 03:00"), "a", 3.0, 100.0)],
+        columns=["Date", "Security", "quantity", "price"],
+    ).set_index(["Date", "Security"])
+
+    def model(rfqs, target):
+        return rfqs.copy()
+
+    algo = algos.ReplayTransactions("orders") if algo_name == "replay" else algos.SimulateRFQTransactions("orders", model)
+    strategy = bt.Strategy("s", children=[bt.Security("a")])
+    strategy.setup(data, bidoffer={}, orders=transactions)
+    strategy.adjust(1000.0)
+
+    # Naive dates are New York times, so 03:00 on Jan 2 falls after that day's bar.
+    for date, position in zip(dates, [2.0, 2.0, 5.0]):
+        strategy.update(date)
+        assert algo(strategy)
+        assert strategy["a"].position == position
+
+
+@pytest.mark.parametrize("algo_name", ["replay", "rfq"])
 @pytest.mark.parametrize(
     ("construction", "expected_multiplier"),
     [

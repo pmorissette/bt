@@ -37,9 +37,9 @@ def _localize_like(date, now):
 
 
 def _localize_dates_like(dates, now):
-    """Read a naive datetime Series in the time zone of tz-aware backtest dates."""
+    """Read naive datetimes (a Series or Index) in the time zone of tz-aware backtest dates."""
     if getattr(now, "tzinfo", None) is not None and isinstance(dates.dtype, np.dtype) and dates.dtype.kind == "M":
-        return dates.dt.tz_localize(now.tzinfo)
+        return dates.tz_localize(now.tzinfo) if isinstance(dates, pd.Index) else dates.dt.tz_localize(now.tzinfo)
     return dates
 
 
@@ -2793,7 +2793,7 @@ class ReplayTransactions(Algo):
             start = timeline[index - 1]
         # Get the transactions since the last update
         all_transactions = target.get_data(self.transactions)
-        timestamps = all_transactions.index.get_level_values("Date")
+        timestamps = _localize_dates_like(all_transactions.index.get_level_values("Date"), end)
         transactions = all_transactions[(timestamps > start) & (timestamps <= end)]
         for security, quantity, price in _preflight_transactions(target, transactions):
             c = _resolve_transaction_security(target, security)
@@ -2855,7 +2855,7 @@ class SimulateRFQTransactions(Algo):
             start = timeline[index - 1]
         # Get the RFQs since the last update
         all_rfqs = target.get_data(self.rfqs)
-        timestamps = all_rfqs.index.get_level_values("Date")
+        timestamps = _localize_dates_like(all_rfqs.index.get_level_values("Date"), end)
         rfqs = all_rfqs[(timestamps > start) & (timestamps <= end)]
 
         # Turn the RFQs into transactions
