@@ -4429,6 +4429,38 @@ def test_couponpayingsecurity_scalar_carry_observations(dtype, position):
     assert security.holding_costs.loc[dates[1]] == pytest.approx(abs(position) * (3 if position > 0 else 4))
 
 
+@pytest.mark.parametrize(
+    ("multiplier", "position", "coupon", "holding_cost"),
+    [(1.0, 1000.0, 50.0, 10.0), (100.0, 10.0, 50.0, 10.0), (100.0, -10.0, -50.0, 20.0)],
+)
+def test_couponpayingsecurity_carry_respects_multiplier(multiplier, position, coupon, holding_cost):
+    # The clean price falls by the coupon, so the coupon must offset the loss whether
+    # 1,000 units are held directly or as 10 contracts of 100 units.
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"asset": [1.0, 0.95, 0.95]}, index=dates)
+    strategy = StrategyBase("s", [CouponPayingSecurity("asset", multiplier=multiplier)])
+    strategy.setup(
+        prices,
+        coupons=pd.DataFrame({"asset": [0.0, 0.05, 0.0]}, index=dates),
+        cost_long=pd.DataFrame({"asset": [0.0, 0.01, 0.0]}, index=dates),
+        cost_short=pd.DataFrame({"asset": [0.0, 0.02, 0.0]}, index=dates),
+    )
+    strategy.update(dates[0])
+    strategy.adjust(10_000.0)
+    security = strategy["asset"]
+    security.transact(position)
+    strategy.update(dates[0])
+    value = strategy.value
+
+    strategy.update(dates[1])
+    assert security.coupons.loc[dates[1]] == pytest.approx(coupon)
+    assert security.holding_costs.loc[dates[1]] == pytest.approx(holding_cost)
+
+    # The carry reaches cash on the next date: the coupon offsets the price drop.
+    strategy.update(dates[2])
+    assert strategy.value == pytest.approx(value - holding_cost)
+
+
 class ObservedCarrySeries(pd.Series):
     @property
     def iloc(self):
