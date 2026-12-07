@@ -362,6 +362,100 @@ def test_split_does_not_bankrupt_child_strategy_paper(case, parent_run_algo):
 
 
 @pytest.mark.parametrize("run_algo", [bt.algos.RunOnce, bt.algos.RunDaily])
+@pytest.mark.parametrize("case", list(SPLIT_CASES))
+def test_split_is_not_reported_as_a_transaction(case, run_algo):
+    raw, adjusted, splits, weights = _split_frames(case)
+
+    actual = _corporate_actions_backtest(raw, weights, splits, run_algo).get_transactions()
+    expected = _corporate_actions_backtest(adjusted, weights, run_algo=run_algo).get_transactions()
+
+    # Restate the back-adjusted fills in the shares and prices traded before each later split.
+    later_splits = splits.reindex(columns=raw.columns).fillna(1.0).iloc[::-1].cumprod().iloc[::-1].shift(-1, fill_value=1.0)
+    factor = later_splits.stack().reindex(expected.index)
+    expected["quantity"] /= factor
+    expected["price"] *= factor
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize("bidoffer", [False, True])
+def test_split_date_transaction_reports_only_the_fill(bidoffer):
+    dates = pd.date_range("2024-06-03", periods=4)
+    prices = pd.DataFrame({"a": [100.0, 100.0, 50.0, 50.0]}, index=dates)
+    splits = pd.DataFrame({"a": [1.0, 1.0, 2.0, 1.0]}, index=dates)
+    additional_data = {"bidoffer": pd.DataFrame({"a": 1.0}, index=dates)} if bidoffer else {}
+    strategy = bt.Strategy(
+        "s",
+        [
+            bt.algos.CorporateActions(pd.DataFrame(), splits),
+            bt.algos.RunOnDate(dates[0], dates[2]),
+            bt.algos.WeighSpecified(a=1.0),
+            bt.algos.Rebalance(),
+        ],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=10_000, additional_data=additional_data, progress_bar=False)
+    backtest.run()
+
+    if bidoffer:
+        # 99 shares at the 100.5 ask leave 50.5 in cash, which buys one more share at the post-split 50.5 ask.
+        traded, quantities, fill_prices, position = [dates[0], dates[2]], [99.0, 1.0], [100.5, 50.5], 199.0
+    else:
+        # 100 shares use all the cash, so nothing trades on the split date.
+        traded, quantities, fill_prices, position = [dates[0]], [100.0], [100.0], 200.0
+    index = pd.MultiIndex.from_arrays([traded, ["a"] * len(traded)], names=["Date", "Security"])
+    expected = pd.DataFrame({"price": fill_prices, "quantity": quantities}, index=index)
+    pd.testing.assert_frame_equal(backtest.strategy.get_transactions(), expected)
+    assert backtest.strategy["a"].position == position
+
+
+@pytest.mark.parametrize("ratios", [(2.0, 3.0), (2.0, 0.5)])
+@pytest.mark.parametrize("quantity", [0.0, 5.0])
+def test_transaction_report_accumulates_same_date_splits(ratios, quantity):
+    dates = pd.date_range("2024-01-01", periods=2)
+    factor = ratios[0] * ratios[1]
+    actions = [bt.algos.CorporateActions(pd.DataFrame(), pd.DataFrame({"a": [1.0, ratio]}, index=dates)) for ratio in ratios]
+    strategy = bt.Strategy("s", actions, children=[bt.Security("a")])
+    strategy.setup(pd.DataFrame({"a": [60.0, 60.0 / factor]}, index=dates), bidoffer={})
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(10.0, "a")
+    strategy.update(dates[0])
+
+    # Both actions change the position before the same bar's real fill.
+    strategy.update(dates[1])
+    strategy["a"].transact(quantity, price=60.0 / factor + 0.5)
+    transactions = strategy.get_transactions()
+
+    assert transactions.loc[(dates[0], "a"), "quantity"] == 10.0
+    assert strategy["a"].position == 10.0 * factor + quantity
+    if quantity:
+        assert transactions.loc[(dates[1], "a"), "quantity"] == quantity
+        assert transactions.loc[(dates[1], "a"), "price"] == 60.0 / factor + 0.5
+    else:
+        assert transactions.index.tolist() == [(dates[0], "a")]
+
+
+def test_split_is_not_reported_for_sleeves_sharing_a_security():
+    dates = pd.date_range("2024-06-03", periods=4)
+    # A 3-for-1 split on the third date.
+    prices = pd.DataFrame({"a": [101.37, 99.91, 98.23 / 3, 97.0 / 3]}, index=dates)
+    splits = pd.DataFrame({"a": [1.0, 1.0, 3.0, 1.0]}, index=dates)
+
+    def sleeve(name, weight):
+        algos = [bt.algos.CorporateActions(pd.DataFrame(), splits), bt.algos.RunOnce(), bt.algos.WeighSpecified(a=weight), bt.algos.Rebalance()]
+        return bt.Strategy(name, algos)
+
+    parent = bt.Strategy("parent", [bt.algos.RunOnce(), bt.algos.WeighSpecified(long=0.6, short=0.4), bt.algos.Rebalance()], [sleeve("long", 1.0), sleeve("short", -0.5)])
+    backtest = bt.Backtest(parent, prices, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    # The sleeves trade only on the first date: 600,000 long and 200,000 short at 101.37.
+    transactions = backtest.strategy.get_transactions()
+    assert transactions.index.tolist() == [(dates[0], "a")]
+    assert transactions.loc[(dates[0], "a"), "quantity"] == pytest.approx(400_000 / 101.37)
+
+
+@pytest.mark.parametrize("run_algo", [bt.algos.RunOnce, bt.algos.RunDaily])
 @pytest.mark.parametrize("ratio", [0.1, 2.0])
 def test_bankruptcy_on_split_date_leaves_strategy_flat(ratio, run_algo):
     # 3x long; the adjusted price falls 60% on the split date, so the book really is insolvent.

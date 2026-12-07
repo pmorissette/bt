@@ -2066,7 +2066,16 @@ class CorporateActions(Algo):
         else:
             record[1] = target.now
         for c, spl in ratios.items():
-            target.children[c]._position *= spl
+            child = target.children[c]
+            position = child._position
+            child._position *= spl
+            # A split is not a trade. Record its change so transaction reports can leave it out.
+            split_quantities = getattr(child, "_split_quantities", None)
+            if split_quantities is None:
+                split_quantities = child._split_quantities = {}
+            # Subtract in double precision, as the position history does.
+            quantity = float(child._position) - float(position)
+            split_quantities[target.now] = split_quantities.get(target.now, 0.0) + quantity
 
 
 class CloseDead(Algo):

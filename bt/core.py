@@ -58,6 +58,16 @@ def _aggregate_security_history(securities, field):
     return pd.DataFrame(cols)
 
 
+def _security_trades(security):
+    """Net quantity traded per bar: position changes other than splits (see CorporateActions)."""
+    positions = security.positions
+    trades = positions.diff()
+    trades.iloc[0] = positions.iloc[0]
+    for date, quantity in getattr(security, "_split_quantities", {}).items():
+        trades.loc[date] -= quantity
+    return trades
+
+
 class Node:
     """
     The Node is the main building block in bt's tree structure design.
@@ -1275,7 +1285,8 @@ class StrategyBase(Node):
 
         The result is a MultiIndex DataFrame.
 
-        Quantities are net position changes per bar, not individual executions.
+        Quantities are net traded quantities per bar, not individual executions.
+        Position changes from CorporateActions splits are not trades.
         Prices include per-unit bid/offer adjustments, excluding commissions,
         aggregated across securities sharing a name.
         """
@@ -1299,6 +1310,10 @@ class StrategyBase(Node):
         trades = positions.diff()
         # must adjust first row
         trades.iloc[0] = positions.iloc[0]
+        # A split changes a position without a trade. Take splits out of each security's own
+        # changes before summing a name, so that a split-only bar is exactly zero.
+        for name in {x.name for x in self.securities if getattr(x, "_split_quantities", None)}:
+            trades[name] = sum(_security_trades(x) for x in self.securities if x.name == name)
         # now convert to unstacked series, dropping nans along the way
         trades = trades[trades != 0].unstack().dropna()
 
@@ -1563,6 +1578,8 @@ class SecurityBase(Node):
 
         # Store index for date lookups
         self._index = universe.index
+        # Position changes from splits by date, which are not trades (see CorporateActions)
+        self._split_quantities = {}
 
         columns = ["value", "position", "notional_value", "outlay"]
         if prices is not None:
