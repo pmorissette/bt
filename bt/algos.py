@@ -3154,9 +3154,12 @@ class Margin(Algo):
             if equity_ratio < self.requirement:
                 max_value = target.value * (1 / self.requirement)
 
-                # Strategy.allocate applies the amount through child weights, which sum to port_val / equity.
+                # Sell each holding pro rata and keep the proceeds in the target to repay its margin.
+                # Strategy.allocate would also move a nested target's equity to its parent.
                 deficit = max_value - port_val
-                target.allocate(deficit * equity_ratio)
+                sales = {name: deficit * child.value / port_val for name, child in target.children.items()}
+                for name, amount in sales.items():
+                    target.allocate(amount, child=name)
 
         # update our date
         self._last_date = target.now
