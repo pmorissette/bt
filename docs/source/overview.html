@@ -3760,7 +3760,8 @@ to be run against different data sets more easily.</p>
 <div><p>Date, Security | quantity, price</p>
 </div></blockquote>
 <p>The result is a MultiIndex DataFrame.</p>
-<p>Quantities are net position changes per bar, not individual executions.
+<p>Quantities are net traded quantities per bar, not individual executions.
+Position changes from CorporateActions splits are not trades.
 Prices include per-unit bid/offer adjustments, excluding commissions,
 aggregated across securities sharing a name.</p>
 </dd></dl>

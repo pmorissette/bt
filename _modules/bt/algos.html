@@ -2656,7 +2656,16 @@ window.runMermaid = runMermaid;</script>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">record</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
         <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">spl</span> <span class="ow">in</span> <span class="n">ratios</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">_position</span> <span class="o">*=</span> <span class="n">spl</span></div>
+            <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
+            <span class="n">position</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span>
+            <span class="n">child</span><span class="o">.</span><span class="n">_position</span> <span class="o">*=</span> <span class="n">spl</span>
+            <span class="c1"># A split is not a trade. Record its change so transaction reports can leave it out.</span>
+            <span class="n">split_quantities</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="s2">"_split_quantities"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">split_quantities</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">split_quantities</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">_split_quantities</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="c1"># Subtract in double precision, as the position history does.</span>
+            <span class="n">quantity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">_position</span><span class="p">)</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
+            <span class="n">split_quantities</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span> <span class="o">=</span> <span class="n">split_quantities</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">quantity</span></div>
 
 
 
@@ -3795,9 +3804,12 @@ window.runMermaid = runMermaid;</script>
             <span class="k">if</span> <span class="n">equity_ratio</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">:</span>
                 <span class="n">max_value</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">)</span>
 
-                <span class="c1"># Strategy.allocate applies the amount through child weights, which sum to port_val / equity.</span>
+                <span class="c1"># Sell each holding pro rata and keep the proceeds in the target to repay its margin.</span>
+                <span class="c1"># Strategy.allocate would also move a nested target's equity to its parent.</span>
                 <span class="n">deficit</span> <span class="o">=</span> <span class="n">max_value</span> <span class="o">-</span> <span class="n">port_val</span>
-                <span class="n">target</span><span class="o">.</span><span class="n">allocate</span><span class="p">(</span><span class="n">deficit</span> <span class="o">*</span> <span class="n">equity_ratio</span><span class="p">)</span>
+                <span class="n">sales</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">deficit</span> <span class="o">*</span> <span class="n">child</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="n">port_val</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">amount</span> <span class="ow">in</span> <span class="n">sales</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                    <span class="n">target</span><span class="o">.</span><span class="n">allocate</span><span class="p">(</span><span class="n">amount</span><span class="p">,</span> <span class="n">child</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
 
         <span class="c1"># update our date</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_last_date</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
