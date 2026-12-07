@@ -3131,6 +3131,26 @@ def test_select_n_sorts_without_inplace():
     assert s.temp["selected"] == ["c1"]
 
 
+@pytest.mark.parametrize("n", [2.0, np.float64(2)])
+def test_select_n_accepts_whole_number_float(n):
+    algo = algos.SelectN(n=n, sort_descending=True)
+
+    s = bt.Strategy("s")
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100.0)
+    data.loc[dts[2], "c1"] = 105
+    data.loc[dts[2], "c2"] = 95
+    data.loc[dts[2], "c3"] = 110
+
+    s.setup(data)
+    s.update(dts[2])
+    s.temp["stat"] = data.calc_total_return()
+
+    assert algo(s)
+    assert s.temp["selected"] == ["c3", "c1"]
+
+
 def test_select_n_perc():
     algo = algos.SelectN(n=0.5, sort_descending=True)
 

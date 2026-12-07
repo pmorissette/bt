@@ -714,9 +714,11 @@ class SelectN(Algo):
         stat = stat.sort_values(ascending=self.ascending)
 
         # handle percent n
-        keep_n = self.n
         if self.n < 1:
             keep_n = int(self.n * len(stat))
+        else:
+            # Whole-number floats like 2.0 cannot slice a Series.
+            keep_n = int(self.n)
 
         sel = list(stat[:keep_n].index)
 
