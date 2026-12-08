@@ -17,6 +17,9 @@ TOL = 1e-16
 # It has to exceed float64 resolution: outlay() rounds several times and q moves in
 # ulp steps, so the closest outlays can be a couple of ulps away from the amount.
 ALLOCATE_RTOL = 4 * np.finfo(float).eps
+# How far, in shares, the whole-share search in SecurityBase.allocate looks past a
+# commission jump for a quantity that fits before it gives up.
+ALLOCATE_MAX_REACH = 2**40
 
 
 @cy.locals(x=cy.double)
@@ -1832,6 +1835,17 @@ class SecurityBase(Node):
             # rounding logic below, and a wider tolerance could accept an outlay an ulp
             # above amount there.
             rtol = TOL if self.integer_positions else ALLOCATE_RTOL
+            # Whole-share quantities already tried: the furthest one that fits in
+            # amount and the nearest one that does not. A commission that jumps at a
+            # size threshold can send the search back and forth across the jump, and
+            # these two bound the answer when it does.
+            fits = None
+            too_much = None
+            if self.integer_positions:
+                if full_outlay <= amount:
+                    fits = q
+                else:
+                    too_much = q
             while q != 0:
                 # At small prices several shares can fit inside isclose's tolerance.
                 # For a partial close, use an exact match or the next-share test below.
@@ -1877,6 +1891,47 @@ class SecurityBase(Node):
                         "commission that is greater than the amount of cash "
                         "a short sale can raise."
                     )
+
+                if self.integer_positions:
+                    narrowed = False
+                    if full_outlay <= amount:
+                        if fits is None or (q - fits) * step > 0:
+                            fits = q
+                            narrowed = True
+                    elif too_much is None or (too_much - q) * step > 0:
+                        too_much = q
+                        narrowed = True
+
+                    # Stalled: the same quantity again, a result further from amount
+                    # than the last one, or a step that told us nothing new.
+                    stalled = last_q == q or np.abs(full_outlay - amount) > np.abs(last_amount_short)
+                    stalled = stalled or (not narrowed and fits is not None and too_much is not None)
+                    if stalled and fits is None and too_much is not None:
+                        # Nothing tried so far fits. Step away from the jump, twice as
+                        # far each time, until a quantity does. A purchase stops at no
+                        # shares; a sale may go as far as it needs to raise amount.
+                        reach = 1
+                        while fits is None and reach <= ALLOCATE_MAX_REACH:
+                            trial = too_much - step * reach
+                            if amount > 0 and trial * step <= 0:
+                                trial = 0
+                            trial_outlay = 0.0 if trial == 0 else self.outlay(trial)[0]
+                            if trial_outlay <= amount:
+                                fits = trial
+                            else:
+                                too_much = trial
+                                reach *= 2
+                    if stalled and fits is not None and too_much is not None:
+                        # Halve the gap until the two are neighbours: the answer is the
+                        # quantity that fits while one more share does not.
+                        while (too_much - fits) * step > 1:
+                            trial = fits + step * (((too_much - fits) * step) // 2)
+                            if self.outlay(trial)[0] <= amount:
+                                fits = trial
+                            else:
+                                too_much = trial
+                        q = fits
+                        break
 
                 if self.integer_positions and last_q == q:
                     raise RuntimeError(
