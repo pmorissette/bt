@@ -3672,6 +3672,72 @@ def test_integer_positions_with_nonlinear_commissions():
     assert s.capital == pytest.approx(1000 - 285.9975)
 
 
+def _security_with_stepped_commissions(price, capital, position, big_fee):
+    """A whole-share security whose fee jumps from 1 to big_fee at 100 shares."""
+    c = SecurityBase("c")
+    s = StrategyBase("s", [c])
+    s.set_commissions(lambda q, p: 1.0 if abs(q) < 100 else big_fee)
+    c = s["c"]
+
+    dts = pd.date_range("2010-01-01", periods=1)
+    data = pd.DataFrame(index=dts, columns=["c"], data=price)
+    s.setup(data)
+    s.update(dts[0], data.loc[dts[0]])
+    s.adjust(capital)
+    c._position = position
+    c.update(dts[0], data.loc[dts[0]])
+    return s, c
+
+
+def test_integer_positions_buy_below_a_commission_step():
+    s, c = _security_with_stepped_commissions(price=1.0, capital=1000, position=0, big_fee=5.0)
+
+    # 100 shares cost 100 + 5 and do not fit in 103; 99 shares cost 99 + 1 and do.
+    # The search used to bounce between 99 and 102 shares and raise a
+    # "commission fn is not smooth" RuntimeError.
+    c.allocate(103)
+
+    assert c.position == 99
+    assert s.capital == pytest.approx(1000 - 100)
+
+
+def test_integer_positions_sell_past_a_commission_step():
+    s, c = _security_with_stepped_commissions(price=1.0, capital=1000, position=500, big_fee=50.0)
+
+    # 99 shares raise 99 - 1 and 100 shares raise 100 - 50, both short of 99. The
+    # fewest that raise it is 149, for 149 - 50. No quantity the search tried
+    # raised enough, so it used to raise the same RuntimeError.
+    c.allocate(-99)
+
+    assert c.position == 351
+    assert s.capital == pytest.approx(1000 + 99)
+
+
+def test_integer_positions_search_does_not_cycle_at_a_commission_step():
+    s, c = _security_with_stepped_commissions(price=0.06, capital=3720.88, position=-10699, big_fee=5.0)
+
+    # 99 shares cost 5.94 + 1 and fit in 7.56; 100 shares cost 6 + 5 and do not.
+    # The search used to alternate between 43 and 109 shares, each as far from
+    # the amount as the other, until it gave up as a "potentially infinite loop".
+    c.allocate(7.56)
+
+    assert c.position == -10600
+    assert s.capital == pytest.approx(3720.88 - 6.94)
+
+
+def test_integer_positions_commission_search_rejects_unrepresentable_midpoint():
+    s, c = _security_with_stepped_commissions(price=1e-8, capital=1e9, position=0, big_fee=5.0)
+    s.set_commissions(lambda q, p: 1.0 if abs(q) < 1e16 else 5.0)
+
+    # At this size, adjacent representable quantities differ by two shares.
+    # Rounding the midpoint to an endpoint must not leave bisection looping.
+    with pytest.raises(RuntimeError, match="floating-point precision"):
+        c.allocate(100_000_003.0)
+
+    assert c.position == 0
+    assert s.capital == 1e9
+
+
 def test_commission_fn_gets_signed_and_trial_quantities():
     c = SecurityBase("c")
     s = StrategyBase("s", [c])
