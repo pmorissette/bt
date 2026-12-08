@@ -3307,6 +3307,21 @@ def test_limit_deltas_by_date_preserves_halted_position(named):
     np.testing.assert_allclose(positions["B"], [0, 27.5, 27.5, 55])
 
 
+def test_limit_deltas_series_limit():
+    s = bt.Strategy("s")
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=100.0)
+
+    s.setup(data)
+    s.temp["weights"] = {"c1": 0.5, "c2": -0.5}
+
+    algo = algos.LimitDeltas(pd.Series({"c1": 0.1}))
+    assert algo(s)
+    w = s.temp["weights"]
+    assert w["c1"] == pytest.approx(0.1)
+    assert w["c2"] == pytest.approx(-0.5)
+
+
 def test_limit_deltas():
     s = bt.Strategy("s")
     dts = pd.date_range("2010-01-01", periods=3)

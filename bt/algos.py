@@ -1563,8 +1563,8 @@ class LimitDeltas(Algo):
     limits are relative to that base, as in Rebalance; run SetNotional first.
 
     Args:
-        * limit (float, dict, DataFrame, str): A global limit, a dict of
-          per-security limits, or a table with dates as rows and securities as
+        * limit (float, dict, Series, DataFrame, str): A global limit, a dict
+          or Series of per-security limits, or a table with dates as rows and securities as
           columns. A string looks up the table by name in additional_data.
           A zero limit keeps the current position through a normal rebalance;
           missing securities have no limit. A missing date skips the rebalance.
@@ -1582,7 +1582,7 @@ class LimitDeltas(Algo):
     def __init__(self, limit=0.1):
         super().__init__()
         self.limit = limit
-        self.global_limit = not isinstance(limit, (dict, pd.DataFrame, str))
+        self.global_limit = not isinstance(limit, (dict, pd.Series, pd.DataFrame, str))
 
     def __call__(self, target):
         limit = target.get_data(self.limit) if isinstance(self.limit, str) else self.limit
