@@ -3725,6 +3725,19 @@ def test_integer_positions_search_does_not_cycle_at_a_commission_step():
     assert s.capital == pytest.approx(3720.88 - 6.94)
 
 
+def test_integer_positions_commission_search_rejects_unrepresentable_midpoint():
+    s, c = _security_with_stepped_commissions(price=1e-8, capital=1e9, position=0, big_fee=5.0)
+    s.set_commissions(lambda q, p: 1.0 if abs(q) < 1e16 else 5.0)
+
+    # At this size, adjacent representable quantities differ by two shares.
+    # Rounding the midpoint to an endpoint must not leave bisection looping.
+    with pytest.raises(RuntimeError, match="floating-point precision"):
+        c.allocate(100_000_003.0)
+
+    assert c.position == 0
+    assert s.capital == 1e9
+
+
 def test_commission_fn_gets_signed_and_trial_quantities():
     c = SecurityBase("c")
     s = StrategyBase("s", [c])

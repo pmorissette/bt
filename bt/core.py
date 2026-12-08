@@ -1926,6 +1926,8 @@ class SecurityBase(Node):
                         # quantity that fits while one more share does not.
                         while (too_much - fits) * step > 1:
                             trial = fits + step * (((too_much - fits) * step) // 2)
+                            if float(trial) == float(fits) or float(trial) == float(too_much):
+                                raise RuntimeError("Whole-share allocation search cannot narrow further at floating-point precision")
                             if self.outlay(trial)[0] <= amount:
                                 fits = trial
                             else:
