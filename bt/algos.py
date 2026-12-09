@@ -338,8 +338,12 @@ class RunOnDate(Algo):
             * dates (*args): A list of dates. Dates will be parsed
               by pandas.to_datetime so pass anything that it can
               parse. Typically, you will pass a string 'yyyy-mm-dd'.
+              A list-like argument, such as a list or DatetimeIndex,
+              is read as its dates.
         """
         super().__init__()
+        # A list-like argument holds several dates, as if they were passed separately.
+        dates = [d for arg in dates for d in (arg if pd.api.types.is_list_like(arg) else [arg])]
         # parse dates and save
         self.dates = [pd.to_datetime(d) for d in dates]
 
