@@ -1746,6 +1746,20 @@ def test_select_where_missing_date_stops_algo_stack():
     assert "weights" not in s.temp
 
 
+@pytest.mark.parametrize("include_no_data", [False, True])
+def test_select_where_ignores_signal_outside_universe(include_no_data):
+    # One signal can be shared by sub-strategies whose children cover different securities.
+    dts = pd.date_range("2010-01-01", periods=2)
+    data = pd.DataFrame(100.0, index=dts, columns=["c1", "c2"])
+    signal = pd.DataFrame(True, index=dts, columns=["c1", "c2"])
+    s = bt.Strategy("s", children=["c1"])
+    s.setup(data, signal=signal)
+    s.update(dts[0])
+
+    assert algos.SelectWhere("signal", include_no_data=include_no_data)(s)
+    assert s.temp["selected"] == ["c1"]
+
+
 def test_select_regex():
     s = bt.Strategy("s")
     algo = algos.SelectRegex("c1")
