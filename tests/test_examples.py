@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 
 def test_pairs_trading_example_runs():
@@ -16,3 +17,6 @@ def test_pairs_trading_example_runs():
     # Every pairs trade is a child strategy created while the backtest runs.
     assert any(isinstance(child, example.bt.Strategy) for child in strategy.children.values())
     assert np.isfinite(strategy.prices).all()
+    # Closed trades return their cash to the parent, which has no external flow after
+    # its initial capital, so its price follows its value.
+    assert strategy.prices.iloc[-1] == pytest.approx(100.0 * strategy.values.iloc[-1] / strategy.values.iloc[0])
