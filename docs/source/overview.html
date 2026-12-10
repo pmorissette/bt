@@ -1431,7 +1431,8 @@ Use split-adjusted prices; tax-basis adjustments for <code class="docutils liter
 <p>The tax is charged as a fee, so it reduces performance and appears in <code class="docutils literal notranslate"><span class="pre">target.fees</span></code>. If the portfolio
 loses money in a period a credit is paid to the portfolio and appears as a negative fee.</p>
 <p>Place this Algo after any Algos that trade on the same bar (for example, after
-<code class="docutils literal notranslate"><span class="pre">Rebalance</span></code>). Trades made on a bar after this Algo has run are not taxed.</p>
+<code class="docutils literal notranslate"><span class="pre">Rebalance</span></code>). Trades made on a bar after this Algo has run, such as those of child
+strategies, which run after their parent’s Algos, are taxed on its next run.</p>
 <p>Tax charges reduce cash while holdings stay in place. After a full allocation,
 <code class="docutils literal notranslate"><span class="pre">target.capital</span></code> can become negative, increasing investment exposure relative to
 <code class="docutils literal notranslate"><span class="pre">target.value</span></code> until cash is replenished. This Algo does not charge financing costs
