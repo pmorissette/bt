@@ -3202,7 +3202,8 @@ class TaxLiabilities(Algo):
     loses money in a period a credit is paid to the portfolio and appears as a negative fee.
 
     Place this Algo after any Algos that trade on the same bar (for example, after
-    ``Rebalance``). Trades made on a bar after this Algo has run are not taxed.
+    ``Rebalance``). Trades made on a bar after this Algo has run, such as those of child
+    strategies, which run after their parent's Algos, are taxed on its next run.
 
     Tax charges reduce cash while holdings stay in place. After a full allocation,
     ``target.capital`` can become negative, increasing investment exposure relative to
@@ -3255,6 +3256,8 @@ class TaxLiabilities(Algo):
         # security node -> list of open lots, oldest first: [date, signed quantity, price]
         self._lots = {}
         self._last_date = None
+        # security node -> (position, bid/offer paid) on the last run's bar when it ran
+        self._last_seen = {}
         self._records = []
         self._tax_year = None
         self._year_gains = [0.0, 0.0]
@@ -3384,6 +3387,9 @@ class TaxLiabilities(Algo):
         if target.root.stale:
             target.root.update(target.root.now)
 
+        # An Algo saved before it kept the last run's state cannot see later trades on that bar.
+        last_seen = getattr(self, "_last_seen", None)
+        seen = {}
         trades = []
         for security in target.securities:
             positions = security.positions
@@ -3394,13 +3400,24 @@ class TaxLiabilities(Algo):
                 prices = prices.loc[self._last_date :]
             if positions.empty:
                 continue
-            quantities = positions.diff()
             if self._last_date is None:
-                quantities.iloc[0] = positions.iloc[0]
+                last_position, last_paid = 0.0, 0.0
+            elif last_seen is None:
+                last_position, last_paid = np.nan, 0.0
+            else:
+                # The previous bar's change is what has traded since the last run saw it.
+                last_position, last_paid = last_seen.get(security, (0.0, 0.0))
+            quantities = positions.diff()
+            quantities.iloc[0] = positions.iloc[0] - last_position
             changes = pd.DataFrame({"quantity": quantities, "price": prices})
             changes = changes[changes["quantity"].notna() & changes["quantity"].ne(0)]
-            if security._bidoffer_set and security.multiplier != 0:
-                changes["price"] += security.bidoffers_paid.reindex(changes.index) / (changes["quantity"] * security.multiplier)
+            paid = security.bidoffers_paid if security._bidoffer_set else None
+            if paid is not None and security.multiplier != 0:
+                spread = paid.reindex(changes.index)
+                if self._last_date is not None and self._last_date in spread.index:
+                    spread.loc[self._last_date] -= last_paid
+                changes["price"] += spread / (changes["quantity"] * security.multiplier)
+            seen[security] = (positions.iloc[-1], 0.0 if paid is None else paid.iloc[-1])
             for date, row in changes.iterrows():
                 trades.append((date, security, row["quantity"], row["price"]))
 
@@ -3438,4 +3455,5 @@ class TaxLiabilities(Algo):
         )
         target.perm["tax_liabilities"] = self.liabilities
         self._last_date = target.now
+        self._last_seen = seen
         return True

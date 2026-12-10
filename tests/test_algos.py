@@ -6904,6 +6904,37 @@ def test_tax_liabilities_in_backtest():
     assert res["s"].stats.loc["total_return"] < res["untaxed"].stats.loc["total_return"]
 
 
+@pytest.mark.parametrize("spread", [0.0, 1.0])
+def test_tax_liabilities_taxes_trades_made_after_it_ran(spread):
+    dates = pd.date_range("2020-01-01", periods=4)
+    data = pd.DataFrame({"asset": [10.0, 12.0, 15.0, 15.0]}, index=dates)
+
+    # The parent's Algos run before its child strategies trade on the same bar.
+    def fund(target):
+        if target.now == dates[0]:
+            target.allocate(10000.0, "sleeve")
+        elif target.now == dates[1]:
+            # Part of the sale happens before the tax Algo runs, as a parent's allocation can.
+            target["sleeve"]["asset"].transact(-20.0)
+        return True
+
+    def trade(target):
+        quantity = {dates[0]: 100.0, dates[1]: -30.0}.get(target.now)
+        if quantity:
+            target.transact(quantity, "asset")
+        return True
+
+    root = bt.Strategy("root", [fund, _tax_algo()], [bt.Strategy("sleeve", [trade], ["asset"])])
+    backtest = bt.Backtest(root, data, additional_data={"bidoffer": pd.DataFrame(spread, index=dates, columns=["asset"])})
+    backtest.run()
+
+    # 50 of the 100 shares bought at 10 plus half the spread are sold at 12 less half the spread.
+    gain = 50 * ((12.0 - spread / 2) - (10.0 + spread / 2))
+    liabilities = backtest.strategy.perm["tax_liabilities"]
+    assert liabilities["short_term_gain"].sum() == pytest.approx(gain)
+    assert liabilities["tax"].sum() == pytest.approx(gain * 0.4)
+
+
 def test_tax_liabilities_fully_invested_payable_resets_each_rebalance():
     # Rebalance reinvests all proceeds, so the tax drives cash negative. That balance is a tax
     # payable: the next Rebalance sizes to target.value (which includes it) and pays it off,
