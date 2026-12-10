@@ -466,6 +466,22 @@ def test_run_on_date():
     assert not algo(target)
 
 
+@pytest.mark.parametrize("dates", [["2010-01-01", "2010-01-02"], pd.DatetimeIndex(["2010-01-01", "2010-01-02"])])
+@pytest.mark.parametrize("tz", [None, "America/New_York"])
+def test_run_on_date_accepts_a_list_of_dates(dates, tz):
+    target = mock.MagicMock()
+    algo = algos.RunOnDate(dates)
+
+    target.now = pd.Timestamp("2010-01-01", tz=tz)
+    assert algo(target)
+
+    target.now = pd.Timestamp("2010-01-02", tz=tz)
+    assert algo(target)
+
+    target.now = pd.Timestamp("2010-01-03", tz=tz)
+    assert not algo(target)
+
+
 def test_run_on_date_with_tz_aware_dates():
     target = mock.MagicMock()
     algo = algos.RunOnDate("2010-01-02")
