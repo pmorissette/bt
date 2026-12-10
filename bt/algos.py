@@ -1960,7 +1960,9 @@ class CorporateActions(Algo):
     even when earlier Algos skip the date. This Algo must still run on
     dividend dates to credit the cash. When wrapped in other Algos, splits
     retain their call-time behavior. All dates in the `dividends` and
-    `splits` dataframes must exist in the price data.
+    `splits` dataframes must exist in the price data. Naive dates are read
+    in the time zone of tz-aware price data. Use timezone-aware action dates
+    for ambiguous times during daylight saving transitions.
 
     Args:
         * dividends (dataframe): dataframe of dividend amounts per unit of
@@ -2028,21 +2030,34 @@ class CorporateActions(Algo):
 
         return True
 
-    def _row(self, actions, target):
-        row = actions.loc[target.now]
+    @staticmethod
+    def _action_date(actions, now):
+        date = now
+        if getattr(now, "tzinfo", None) is not None and isinstance(actions.index, pd.DatetimeIndex) and actions.index.tz is None:
+            date = pd.Timestamp(now).tz_localize(None)
+        if date not in actions.index:
+            return None
+        if date is not now:
+            # Reject a naive date that could match either of two bars.
+            _localize_like(date, now)
+        return date
+
+    def _row(self, actions, target, date):
+        row = actions.loc[date]
         blocks = getattr(actions._mgr, "blocks", ()) if type(actions) is pd.DataFrame else ()
         if len(blocks) == 1 and blocks[0].dtype == row.dtype:
             return row
         # Mixed-dtype rows can promote scalars and change position arithmetic.
         if not actions.dtypes.eq(row.dtype).all():
-            row = {c: actions.loc[target.now, c] for c in target.children if c in actions.columns}
+            row = {c: actions.loc[date, c] for c in target.children if c in actions.columns}
         return row
 
     def _split_ratios(self, target):
         # The target's split ratios other than 1.0 on its current date.
         ratios = {}
-        if target.now in self.splits.index:
-            split_row = self._row(self.splits, target)
+        date = self._action_date(self.splits, target.now)
+        if date is not None:
+            split_row = self._row(self.splits, target, date)
             for c in target.children:
                 if c in self.splits.columns:
                     spl = split_row[c]
@@ -2053,9 +2068,10 @@ class CorporateActions(Algo):
         return ratios
 
     def _dividend_row(self, target):
-        if target.now not in self.dividends.index:
+        date = self._action_date(self.dividends, target.now)
+        if date is None:
             return None
-        dividend_row = self._row(self.dividends, target)
+        dividend_row = self._row(self.dividends, target, date)
         for c in target.children:
             if c in self.dividends.columns and not math.isfinite(dividend_row[c]):
                 raise ValueError("Corporate action dividend must be finite")
