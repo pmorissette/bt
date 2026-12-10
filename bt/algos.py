@@ -43,6 +43,22 @@ def _localize_dates_like(dates, now):
     return dates
 
 
+def _table_date(table, now):
+    """Return the row label of a date-indexed table for backtest date now, or None if absent.
+
+    Naive table dates are read in the time zone of tz-aware backtest dates.
+    """
+    date = now
+    if getattr(now, "tzinfo", None) is not None and isinstance(table.index, pd.DatetimeIndex) and table.index.tz is None:
+        date = pd.Timestamp(now).tz_localize(None)
+    if date not in table.index:
+        return None
+    if date is not now:
+        # Reject a naive date that could match either of two bars.
+        _localize_like(date, now)
+    return date
+
+
 class PrintDate(Algo):
     """
     This Algo simply print's the current date.
@@ -817,7 +833,8 @@ class SelectWhere(Algo):
     Args:
         * signal (str|DataFrame): Boolean DataFrame containing selection logic.
           If a string is passed, frame is accessed using target.get_data
-          This is the preferred way of using the algo.
+          This is the preferred way of using the algo. Naive dates are read
+          in the time zone of tz-aware price data.
         * include_no_data (bool): Include securities that do not have data?
         * include_negative (bool): Include securities that have negative
           or zero prices?
@@ -846,8 +863,9 @@ class SelectWhere(Algo):
         else:
             signal = target.get_data(self.signal_name)
 
-        if target.now in signal.index:
-            sig = signal.loc[target.now]
+        date = _table_date(signal, target.now)
+        if date is not None:
+            sig = signal.loc[date]
             # get tickers where True
             # selected = sig.index[sig]
             selected = sig[sig == True].index
@@ -958,6 +976,7 @@ class ResolveOnTheRun(Algo):
             - columns set to "on the run" ticker names
             - index set to the timeline for the backtest
             - values are the actual security name to use for the given date
+          Naive dates are read in the time zone of tz-aware price data.
         * include_no_data (bool): Include securities that do not have data?
         * include_negative (bool): Include securities that have negative
           or zero prices?
@@ -983,7 +1002,8 @@ class ResolveOnTheRun(Algo):
         aliases = [s for s in selected if s in on_the_run.columns]
         if not aliases:
             return True
-        resolved = on_the_run.loc[target.now, aliases].tolist()
+        date = _table_date(on_the_run, target.now)
+        resolved = on_the_run.loc[target.now if date is None else date, aliases].tolist()
         prices = target.universe.loc[target.now]
         resolved = _select_by_price(prices, resolved, self.include_no_data, self.include_negative)
         target.temp["selected"] = resolved + [s for s in selected if s not in on_the_run.columns]
@@ -997,7 +1017,8 @@ class SetStat(Algo):
     Args:
         * stat (str|DataFrame): A dataframe of the same dimension as target.universe
           If a string is passed, frame is accessed using target.get_data
-          This is the preferred way of using the algo.
+          This is the preferred way of using the algo. Naive dates are read
+          in the time zone of tz-aware price data.
         * lag (DateOffset): Lag interval. The stat used today is the one calculated
           at today - lag
     Sets:
@@ -1021,10 +1042,11 @@ class SetStat(Algo):
             stat = target.get_data(self.stat_name)
 
         t0 = target.now - self.lag
-        if t0 not in stat.index:
+        date = _table_date(stat, t0)
+        if date is None:
             return False
 
-        target.temp["stat"] = stat.loc[t0]
+        target.temp["stat"] = stat.loc[date]
         return True
 
 
@@ -1235,7 +1257,8 @@ class WeighTarget(Algo):
     Args:
         * weights (str|DataFrame): DataFrame containing the target weights
           If a string is passed, frame is accessed using target.get_data
-          This is the preferred way of using the algo.
+          This is the preferred way of using the algo. Naive dates are read
+          in the time zone of tz-aware price data.
 
     Sets:
         * weights
@@ -1258,8 +1281,9 @@ class WeighTarget(Algo):
         else:
             weights = target.get_data(self.weights_name)
 
-        if target.now in weights.index:
-            w = weights.loc[target.now].dropna()
+        date = _table_date(weights, target.now)
+        if date is not None:
+            w = weights.loc[date].dropna()
 
             # Promote the contiguous exact-integer range for fractional modifiers.
             # Python-int bounds avoid rounding uint64 comparisons in NumPy.
@@ -1576,6 +1600,7 @@ class LimitDeltas(Algo):
           columns. A string looks up the table by name in additional_data.
           A zero limit keeps the current position through a normal rebalance;
           missing securities have no limit. A missing date skips the rebalance.
+          Naive dates are read in the time zone of tz-aware price data.
 
     Sets:
         * weights
@@ -1595,9 +1620,10 @@ class LimitDeltas(Algo):
     def __call__(self, target):
         limit = target.get_data(self.limit) if isinstance(self.limit, str) else self.limit
         if isinstance(limit, pd.DataFrame):
-            if target.now not in limit.index:
+            date = _table_date(limit, target.now)
+            if date is None:
                 return False
-            limit = limit.loc[target.now]
+            limit = limit.loc[date]
 
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
@@ -1802,7 +1828,8 @@ class PTE_Rebalance(Algo):
 
     Args:
         * PTE_volatility_cap: annualized volatility to target
-        * target_weights: dataframe of weights that needs to have the same index as the price dataframe
+        * target_weights: dataframe of weights that needs to have the same index as the price dataframe.
+          Naive dates are read in the time zone of tz-aware price data.
         * lookback (DateOffset): lookback period for estimating volatility
         * lag (DateOffset): amount of time to wait to calculate the covariance
         * covar_method: method of calculating volatility
@@ -1851,7 +1878,8 @@ class PTE_Rebalance(Algo):
             current_values[security.name] = current_values.get(security.name, 0.0) + value
         current_weights = pd.Series(current_values) / target.value
 
-        target_weights = self.target_weights.loc[target.now, :]
+        date = _table_date(self.target_weights, target.now)
+        target_weights = self.target_weights.loc[target.now if date is None else date, :]
         target_weights = target_weights[target_weights != 0]
 
         cols = list(current_weights.index.copy())
@@ -2030,18 +2058,6 @@ class CorporateActions(Algo):
 
         return True
 
-    @staticmethod
-    def _action_date(actions, now):
-        date = now
-        if getattr(now, "tzinfo", None) is not None and isinstance(actions.index, pd.DatetimeIndex) and actions.index.tz is None:
-            date = pd.Timestamp(now).tz_localize(None)
-        if date not in actions.index:
-            return None
-        if date is not now:
-            # Reject a naive date that could match either of two bars.
-            _localize_like(date, now)
-        return date
-
     def _row(self, actions, target, date):
         row = actions.loc[date]
         blocks = getattr(actions._mgr, "blocks", ()) if type(actions) is pd.DataFrame else ()
@@ -2055,7 +2071,7 @@ class CorporateActions(Algo):
     def _split_ratios(self, target):
         # The target's split ratios other than 1.0 on its current date.
         ratios = {}
-        date = self._action_date(self.splits, target.now)
+        date = _table_date(self.splits, target.now)
         if date is not None:
             split_row = self._row(self.splits, target, date)
             for c in target.children:
@@ -2068,7 +2084,7 @@ class CorporateActions(Algo):
         return ratios
 
     def _dividend_row(self, target):
-        date = self._action_date(self.dividends, target.now)
+        date = _table_date(self.dividends, target.now)
         if date is None:
             return None
         dividend_row = self._row(self.dividends, target, date)
@@ -2153,7 +2169,8 @@ class SetNotional(Algo):
 
     Args:
         * notional_value (str): Name of a pd.Series object containing the
-          target notional values of the strategy over time.
+          target notional values of the strategy over time. Naive dates are
+          read in the time zone of tz-aware price data.
 
     Sets:
         * notional_value
@@ -2166,8 +2183,9 @@ class SetNotional(Algo):
     def __call__(self, target):
         notional_value = target.get_data(self.notional_value)
 
-        if target.now in notional_value.index:
-            target.temp["notional_value"] = notional_value.loc[target.now]
+        date = _table_date(notional_value, target.now)
+        if date is not None:
+            target.temp["notional_value"] = notional_value.loc[date]
 
             return True
         else:

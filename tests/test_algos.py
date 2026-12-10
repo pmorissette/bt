@@ -886,6 +886,27 @@ def test_set_notional():
     assert not algo(s)
 
 
+@pytest.mark.parametrize(
+    ("price_tz", "notional_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-notional", "aware-notional"],
+)
+def test_set_notional_reads_naive_dates_in_backtest_timezone(price_tz, notional_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["c1"])
+    notional = pd.Series([1e6, 5e6], index=dates[:2].tz_localize(notional_tz))
+    algo = algos.SetNotional("notional")
+    s = bt.FixedIncomeStrategy("s")
+    s.setup(data, notional=notional)
+
+    s.update(data.index[1])
+    assert algo(s)
+    assert s.temp["notional_value"] == 5e6
+
+    s.update(data.index[2])
+    assert not algo(s)
+
+
 def test_rebalance():
     algo = algos.Rebalance()
 
@@ -1776,6 +1797,23 @@ def test_select_where_ignores_signal_outside_universe(include_no_data):
     assert s.temp["selected"] == ["c1"]
 
 
+@pytest.mark.parametrize(
+    ("price_tz", "signal_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-signal", "aware-signal"],
+)
+def test_select_where_reads_naive_dates_in_backtest_timezone(price_tz, signal_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame({"a": [100.0, 101.0, 102.0], "b": [50.0, 51.0, 52.0]}, index=dates.tz_localize(price_tz))
+    # Select only "a", on the second date only.
+    signal = pd.DataFrame({"a": [True], "b": [False]}, index=dates[1:2].tz_localize(signal_tz))
+    strategy = bt.Strategy("s", [algos.SelectWhere("signal"), algos.WeighEqually(), algos.Rebalance()], children=["a", "b"])
+    backtest = bt.Backtest(strategy, data, initial_capital=10100.0, additional_data={"signal": signal}, progress_bar=False)
+    backtest.run()
+
+    assert backtest.strategy.positions.to_dict("list") == {"a": [0.0, 0.0, 100.0, 100.0]}
+
+
 def test_select_regex():
     s = bt.Strategy("s")
     algo = algos.SelectRegex("c1")
@@ -1940,6 +1978,24 @@ def test_resolve_on_the_run():
     assert len(selected) == 2
     assert "c2" in selected
     assert "b1" in selected
+
+
+@pytest.mark.parametrize(
+    ("price_tz", "otr_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-table", "aware-table"],
+)
+def test_resolve_on_the_run_reads_naive_dates_in_backtest_timezone(price_tz, otr_tz):
+    dates = pd.date_range("2024-06-03", periods=2)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["c1", "c2"])
+    on_the_run = pd.DataFrame({"c": ["c1", "c2"]}, index=dates.tz_localize(otr_tz))
+    s = bt.Strategy("s")
+    s.setup(data, on_the_run=on_the_run)
+    s.update(data.index[1])
+    s.temp["selected"] = ["c"]
+
+    assert algos.ResolveOnTheRun("on_the_run")(s)
+    assert s.temp["selected"] == ["c2"]
 
 
 def test_select_types():
@@ -2431,6 +2487,43 @@ def test_weigh_target_preserves_precision_and_row_metadata(dtype, values, expect
     pd.testing.assert_frame_equal(targets, original)
 
 
+@pytest.mark.parametrize(
+    ("price_tz", "weights_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-weights", "aware-weights"],
+)
+def test_weigh_target_reads_naive_dates_in_backtest_timezone(price_tz, weights_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame({"a": [100.0, 101.0, 102.0], "b": [50.0, 51.0, 52.0]}, index=dates.tz_localize(price_tz))
+    weights = pd.DataFrame({"a": [0.5], "b": [0.5]}, index=dates[:1].tz_localize(weights_tz))
+    strategy = bt.Strategy("s", [algos.WeighTarget(weights), algos.Rebalance()], children=["a", "b"])
+    backtest = bt.Backtest(strategy, data, initial_capital=10000.0, progress_bar=False)
+    backtest.run()
+
+    assert backtest.strategy.positions.to_dict("list") == {"a": [0.0, 50.0, 50.0, 50.0], "b": [0.0, 100.0, 100.0, 100.0]}
+
+
+def test_weigh_target_rejects_ambiguous_naive_date():
+    dates = pd.date_range("2024-11-03 04:30", periods=3, freq="h", tz="UTC").tz_convert("America/New_York")
+    # The second and third bars both read 01:30 in New York.
+    weights = pd.DataFrame({"a": [1.0]}, index=[dates[2].tz_localize(None)])
+    algo = algos.WeighTarget(weights)
+    s = bt.Strategy("s", children=["a"])
+    s.setup(pd.DataFrame({"a": 100.0}, index=dates))
+    s.update(dates[1])
+
+    with pytest.raises(Exception, match="(?i)ambiguous"):
+        algo(s)
+    assert "weights" not in s.temp
+
+    # An aware date identifies exactly which of the two bars to use.
+    weights.index = dates[2:]
+    assert not algo(s)
+    s.update(dates[2])
+    assert algo(s)
+    assert s.temp["weights"].tolist() == [1.0]
+
+
 def test_weigh_inv_vol():
     algo = algos.WeighInvVol(lookback=pd.DateOffset(days=5))
 
@@ -2870,6 +2963,24 @@ def test_set_stat_legacy():
     stat = s.temp["stat"]
     assert stat["c1"] == pytest.approx(5.0)
     assert stat["c2"] == pytest.approx(6.0)
+
+
+@pytest.mark.parametrize(
+    ("price_tz", "stat_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-stat", "aware-stat"],
+)
+def test_set_stat_reads_naive_dates_in_backtest_timezone(price_tz, stat_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["c1", "c2"])
+    stat = pd.DataFrame({"c1": [1.0, 2.0, 3.0], "c2": [4.0, 5.0, 6.0]}, index=dates.tz_localize(stat_tz))
+    s = bt.Strategy("s")
+    s.setup(data, stat=stat)
+    s.update(data.index[2])
+
+    # The third date uses the stat calculated a day earlier.
+    assert algos.SetStat("stat", lag=pd.DateOffset(days=1))(s)
+    assert s.temp["stat"].tolist() == [2.0, 5.0]
 
 
 def test_stat_total_return():
@@ -3335,6 +3446,24 @@ def test_limit_deltas_by_date_preserves_halted_position(named):
     positions = test.strategy.positions.loc[dates]
     np.testing.assert_array_equal(positions["A"], [50, 50, 50, 0])
     np.testing.assert_allclose(positions["B"], [0, 27.5, 27.5, 55])
+
+
+@pytest.mark.parametrize(
+    ("price_tz", "limit_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-limits", "aware-limits"],
+)
+def test_limit_deltas_reads_naive_dates_in_backtest_timezone(price_tz, limit_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["c1"])
+    limits = pd.DataFrame({"c1": [0.1]}, index=dates[1:2].tz_localize(limit_tz))
+    s = bt.Strategy("s", children=["c1"])
+    s.setup(data, limits=limits)
+    s.update(data.index[1])
+    s.temp["weights"] = {"c1": 1.0}
+
+    assert algos.LimitDeltas("limits")(s)
+    assert s.temp["weights"]["c1"] == pytest.approx(0.1)
 
 
 def test_limit_deltas_series_limit():
@@ -4354,6 +4483,34 @@ def test_PTE_Rebalance(covar_method):
     s.rebalance(0.5, "c2")
 
     assert not PTE_rebalance_Algo(s)
+
+
+@pytest.mark.parametrize(
+    ("price_tz", "weights_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-weights", "aware-weights"],
+)
+def test_PTE_Rebalance_reads_naive_dates_in_backtest_timezone(price_tz, weights_tz):
+    dts = pd.date_range("2010-01-01", periods=30 * 4)
+    data = pd.DataFrame(100.0, index=dts.tz_localize(price_tz), columns=["c1", "c2"])
+    # High vol c1, low vol c2.
+    data.iloc[:-2:2] = [95.0, 101.0]
+    data.iloc[1:-2:2] = [105.0, 99.0]
+    data.iloc[-2] = [115.0, 97.0]
+    s = bt.Strategy("s")
+    s.setup(data)
+    s.update(data.index[-2])
+    s.adjust(1000000)
+    s.rebalance(0.4, "c1")
+    s.rebalance(0.6, "c2")
+
+    wdf = pd.DataFrame(0.5, index=dts.tz_localize(weights_tz), columns=["c1", "c2"])
+    algo = algos.PTE_Rebalance(0.01, wdf, lookback=pd.DateOffset(months=3), lag=pd.DateOffset(days=1))
+    assert algo(s)
+
+    s.rebalance(0.5, "c1")
+    s.rebalance(0.5, "c2")
+    assert not algo(s)
 
 
 @pytest.mark.parametrize("multiplier", [1, 10])
