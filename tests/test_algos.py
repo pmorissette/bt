@@ -6448,6 +6448,42 @@ def test_corporate_actions_reads_naive_dates_in_backtest_timezone(price_tz, acti
     assert backtest.strategy.values.tolist() == pytest.approx([10000.0, 10000.0, 10000.0, 10200.0])
 
 
+@pytest.mark.parametrize("action", ["split", "dividend"])
+@pytest.mark.parametrize("python_datetime", [False, True])
+def test_corporate_actions_rejects_ambiguous_naive_date(action, python_datetime):
+    dates = pd.date_range("2024-11-03 04:30", periods=3, freq="h", tz="UTC").tz_convert("America/New_York")
+    # The second and third bars both read 01:30 in New York.
+    action_date = dates[2].tz_localize(None)
+    values = pd.DataFrame({"a": [2.0]}, index=[action_date])
+    splits = values if action == "split" else pd.DataFrame()
+    dividends = values if action == "dividend" else pd.DataFrame()
+    algo = algos.CorporateActions(dividends, splits)
+    strategy = bt.Strategy("s", children=["a"])
+    strategy.setup(pd.DataFrame({"a": 100.0}, index=dates))
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(2.0, "a")
+    strategy.update(dates[0])
+    strategy.update(dates[1].to_pydatetime() if python_datetime else dates[1])
+
+    with pytest.raises(Exception, match="(?i)ambiguous"):
+        algo(strategy)
+    assert strategy["a"].position == 2.0
+    assert strategy.capital == 800.0
+
+    # An aware action date identifies exactly which of the two bars to use.
+    values.index = dates[2:]
+    algo = algos.CorporateActions(dividends, splits)
+    strategy.update(dates[1])
+    assert algo(strategy)
+    assert strategy["a"].position == 2.0
+    assert strategy.capital == 800.0
+    strategy.update(dates[2])
+    assert algo(strategy)
+    assert strategy["a"].position == (4.0 if action == "split" else 2.0)
+    assert strategy.capital == (804.0 if action == "dividend" else 800.0)
+
+
 @pytest.mark.parametrize(("multiplier", "quantity"), [(1, 1000.0), (100, 10.0), (100, -10.0)])
 def test_corporate_actions_dividend_respects_security_multiplier(multiplier, quantity):
     # The unadjusted price falls by the dividend on the ex date, so the dividend must offset
