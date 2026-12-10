@@ -157,7 +157,9 @@ values retain the no-action meanings described below.</p>
 even when earlier Algos skip the date. This Algo must still run on
 dividend dates to credit the cash. When wrapped in other Algos, splits
 retain their call-time behavior. All dates in the <cite>dividends</cite> and
-<cite>splits</cite> dataframes must exist in the price data.</p>
+<cite>splits</cite> dataframes must exist in the price data. Naive dates are read
+in the time zone of tz-aware price data. Use timezone-aware action dates
+for ambiguous times during daylight saving transitions.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
