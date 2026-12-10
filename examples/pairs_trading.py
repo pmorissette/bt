@@ -134,9 +134,8 @@ class ClosePositions( bt.Algo ):
             target.update( target.now ) # Shouldn't be necessary. Need to fix in bt.
 
             if target.parent != target:
-                capital = target.capital
-                target.adjust(-capital, update=False, flow=True)
-                target.parent.adjust(capital, update=True, flow=False)
+                # An internal transfer: a flow for this trade, but not for the parent.
+                target.allocate(-target.capital)
 
         return False
 
