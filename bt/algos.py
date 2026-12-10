@@ -976,6 +976,7 @@ class ResolveOnTheRun(Algo):
             - columns set to "on the run" ticker names
             - index set to the timeline for the backtest
             - values are the actual security name to use for the given date
+
           Naive dates are read in the time zone of tz-aware price data.
         * include_no_data (bool): Include securities that do not have data?
         * include_negative (bool): Include securities that have negative
