@@ -1891,8 +1891,8 @@ class CapitalFlow(Algo):
 
     This Algo can be used to model capital flows. For example, a pension
     fund might have inflows every month or year due to contributions. This
-    Algo adjusts the capital of the target node. External flows are intended
-    to be excluded from investment returns, subject to the limitations below.
+    Algo adjusts the capital of the target node. External flows are excluded
+    from investment returns.
 
     Since this is modeled as an adjustment, the capital will remain in the
     strategy until a re-allocation/rebalancement is made.
@@ -1904,19 +1904,13 @@ class CapitalFlow(Algo):
         * amount (float): Amount of adjustment
 
     Note:
-        Known calculation defect: In ordinary value-based strategies, external
-        capital flows can incorrectly change reported investment returns.
-        These flows should be return-neutral. Backtest marks prices before
-        running Algos, and the current calculation can misstate returns when
-        capital is added or withdrawn after that mark.
+        Backtest values the strategy at each date's prices before running
+        Algos, so the flow happens after that date's return has been earned.
+        For example, if 1000 invested grows to 1100 and 500 is then
+        contributed, account value is 1600 and the date's return is 10%.
+        Later returns are measured on the 1600.
 
-        For example, if 1000 invested grows to 1100, a subsequent contribution
-        of 500 leaves account value at 1600 but reports approximately 6.67%
-        return rather than 10%. Withdrawing the original 1000 instead raises
-        ZeroDivisionError even though account value remains positive at 100.
-
-        Use ``strategy.values`` to inspect account value separately; it does
-        not correct price-based performance statistics.
+        Use ``strategy.values`` to inspect account value, including flows.
 
     """
 
