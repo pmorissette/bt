@@ -1960,7 +1960,8 @@ class CorporateActions(Algo):
     even when earlier Algos skip the date. This Algo must still run on
     dividend dates to credit the cash. When wrapped in other Algos, splits
     retain their call-time behavior. All dates in the `dividends` and
-    `splits` dataframes must exist in the price data.
+    `splits` dataframes must exist in the price data. Naive dates are read
+    in the time zone of tz-aware price data.
 
     Args:
         * dividends (dataframe): dataframe of dividend amounts per unit of
@@ -2028,20 +2029,28 @@ class CorporateActions(Algo):
 
         return True
 
+    @staticmethod
+    def _date(actions, target):
+        # Read naive action dates in the time zone of tz-aware backtest dates.
+        if getattr(target.now, "tzinfo", None) is not None and isinstance(actions.index, pd.DatetimeIndex) and actions.index.tz is None:
+            return target.now.tz_localize(None)
+        return target.now
+
     def _row(self, actions, target):
-        row = actions.loc[target.now]
+        date = self._date(actions, target)
+        row = actions.loc[date]
         blocks = getattr(actions._mgr, "blocks", ()) if type(actions) is pd.DataFrame else ()
         if len(blocks) == 1 and blocks[0].dtype == row.dtype:
             return row
         # Mixed-dtype rows can promote scalars and change position arithmetic.
         if not actions.dtypes.eq(row.dtype).all():
-            row = {c: actions.loc[target.now, c] for c in target.children if c in actions.columns}
+            row = {c: actions.loc[date, c] for c in target.children if c in actions.columns}
         return row
 
     def _split_ratios(self, target):
         # The target's split ratios other than 1.0 on its current date.
         ratios = {}
-        if target.now in self.splits.index:
+        if self._date(self.splits, target) in self.splits.index:
             split_row = self._row(self.splits, target)
             for c in target.children:
                 if c in self.splits.columns:
@@ -2053,7 +2062,7 @@ class CorporateActions(Algo):
         return ratios
 
     def _dividend_row(self, target):
-        if target.now not in self.dividends.index:
+        if self._date(self.dividends, target) not in self.dividends.index:
             return None
         dividend_row = self._row(self.dividends, target)
         for c in target.children:

@@ -6414,6 +6414,40 @@ def test_corporate_actions():
     assert s["c3"].position == 100
 
 
+@pytest.mark.parametrize("mixed_dtypes", [False, True], ids=["float64", "mixed-dtypes"])
+@pytest.mark.parametrize(
+    ("price_tz", "action_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-actions", "aware-actions"],
+)
+def test_corporate_actions_reads_naive_dates_in_backtest_timezone(price_tz, action_tz, mixed_dtypes):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame({"a": [100.0, 50.0, 50.0]}, index=dates.tz_localize(price_tz))
+    # A 2-for-1 split on the second date and a 1.0 dividend per post-split share on the third.
+    splits = pd.DataFrame({"a": [1.0, 2.0, 1.0]}, index=dates.tz_localize(action_tz))
+    dividends = pd.DataFrame({"a": [0.0, 0.0, 1.0]}, index=dates.tz_localize(action_tz))
+    if mixed_dtypes:
+        # Mixed column dtypes read each security's action separately.
+        splits = splits.astype("float32").assign(other=1.0)
+        dividends = dividends.astype("float32").assign(other=0.0)
+    strategy = bt.Strategy(
+        "s",
+        [
+            algos.CorporateActions(dividends, splits),
+            algos.RunOnce(),
+            algos.SelectAll(),
+            algos.WeighEqually(),
+            algos.Rebalance(),
+        ],
+    )
+    backtest = bt.Backtest(strategy, data, initial_capital=10000.0)
+    backtest.run()
+
+    # 100 shares at 100 become 200 at 50, then receive 200 in dividends.
+    assert backtest.strategy["a"].positions.tolist() == [0.0, 100.0, 200.0, 200.0]
+    assert backtest.strategy.values.tolist() == pytest.approx([10000.0, 10000.0, 10000.0, 10200.0])
+
+
 @pytest.mark.parametrize(("multiplier", "quantity"), [(1, 1000.0), (100, 10.0), (100, -10.0)])
 def test_corporate_actions_dividend_respects_security_multiplier(multiplier, quantity):
     # The unadjusted price falls by the dividend on the ex date, so the dividend must offset
