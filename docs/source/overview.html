@@ -1203,7 +1203,8 @@ selection.</p>
 <p>Selects securities where the value is True on the current date
 (target.now). If the date is absent from the signal DataFrame, returns
 False to stop the AlgoStack. A present all-False row remains a valid empty
-selection and returns True.</p>
+selection and returns True. Signal columns outside the target’s universe,
+such as securities that are not among a strategy’s children, are ignored.</p>
 <p>For example, this could be the result of a pandas boolean comparison such
 as data &gt; 100.</p>
 <div class="admonition warning">

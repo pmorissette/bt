@@ -1328,7 +1328,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Selects securities where the value is True on the current date</span>
 <span class="sd">    (target.now). If the date is absent from the signal DataFrame, returns</span>
 <span class="sd">    False to stop the AlgoStack. A present all-False row remains a valid empty</span>
-<span class="sd">    selection and returns True.</span>
+<span class="sd">    selection and returns True. Signal columns outside the target's universe,</span>
+<span class="sd">    such as securities that are not among a strategy's children, are ignored.</span>
 
 <span class="sd">    For example, this could be the result of a pandas boolean comparison such</span>
 <span class="sd">    as data &gt; 100.</span>
@@ -1376,6 +1377,9 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># get tickers where True</span>
             <span class="c1"># selected = sig.index[sig]</span>
             <span class="n">selected</span> <span class="o">=</span> <span class="n">sig</span><span class="p">[</span><span class="n">sig</span> <span class="o">==</span> <span class="kc">True</span><span class="p">]</span><span class="o">.</span><span class="n">index</span>
+            <span class="c1"># The signal may cover securities outside this strategy's universe,</span>
+            <span class="c1"># e.g. one signal shared by sub-strategies with different children.</span>
+            <span class="n">selected</span> <span class="o">=</span> <span class="n">selected</span><span class="p">[</span><span class="n">selected</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">columns</span><span class="p">)]</span>
             <span class="c1"># save as list</span>
             <span class="n">prices</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
             <span class="n">selected</span> <span class="o">=</span> <span class="n">_select_by_price</span><span class="p">(</span><span class="n">prices</span><span class="p">,</span> <span class="n">selected</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_no_data</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_negative</span><span class="p">)</span>
