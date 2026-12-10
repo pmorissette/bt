@@ -838,8 +838,12 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            * dates (*args): A list of dates. Dates will be parsed</span>
 <span class="sd">              by pandas.to_datetime so pass anything that it can</span>
 <span class="sd">              parse. Typically, you will pass a string 'yyyy-mm-dd'.</span>
+<span class="sd">              A list-like argument, such as a list or DatetimeIndex,</span>
+<span class="sd">              is read as its dates.</span>
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+        <span class="c1"># A list-like argument holds several dates, as if they were passed separately.</span>
+        <span class="n">dates</span> <span class="o">=</span> <span class="p">[</span><span class="n">d</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">dates</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="p">(</span><span class="n">arg</span> <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_list_like</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span> <span class="k">else</span> <span class="p">[</span><span class="n">arg</span><span class="p">])]</span>
         <span class="c1"># parse dates and save</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dates</span> <span class="o">=</span> <span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">d</span><span class="p">)</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">dates</span><span class="p">]</span>
 
