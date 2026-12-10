@@ -798,7 +798,8 @@ class SelectWhere(Algo):
     Selects securities where the value is True on the current date
     (target.now). If the date is absent from the signal DataFrame, returns
     False to stop the AlgoStack. A present all-False row remains a valid empty
-    selection and returns True.
+    selection and returns True. Signal columns outside the target's universe,
+    such as securities that are not among a strategy's children, are ignored.
 
     For example, this could be the result of a pandas boolean comparison such
     as data > 100.
@@ -846,6 +847,9 @@ class SelectWhere(Algo):
             # get tickers where True
             # selected = sig.index[sig]
             selected = sig[sig == True].index
+            # The signal may cover securities outside this strategy's universe,
+            # e.g. one signal shared by sub-strategies with different children.
+            selected = selected[selected.isin(target.universe.columns)]
             # save as list
             prices = target.universe.loc[target.now]
             selected = _select_by_price(prices, selected, self.include_no_data, self.include_negative)
