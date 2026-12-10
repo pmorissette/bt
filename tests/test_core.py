@@ -6247,6 +6247,41 @@ def test_strategy_bidoffer_paid_includes_same_step_round_trip():
     assert s.value == pytest.approx(1000 - 12.5)
 
 
+@pytest.mark.parametrize("tree", ["sleeve", "two-levels", "sleeve-and-security"])
+def test_strategy_fees_include_child_strategy_fees(tree):
+    dates = pd.date_range("2024-01-01", periods=4)
+    data = pd.DataFrame(
+        {"a": [100.0, 101.0, 102.0, 103.0], "b": [50.0, 50.0, 51.0, 52.0], "c": [20.0, 21.0, 20.0, 22.0]},
+        index=dates,
+    )
+
+    def daily(name, children):
+        return Strategy(name, [bt.algos.RunDaily(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()], children)
+
+    def once(name, children):
+        return Strategy(name, [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()], children)
+
+    if tree == "sleeve":
+        root = once("root", [daily("sleeve", ["a", "b"])])
+    elif tree == "two-levels":
+        root = once("root", [once("parent", [daily("sleeve", ["a", "b"])])])
+    else:
+        root = once("root", [daily("sleeve", ["a", "b"]), "c"])
+
+    def commission(quantity, price):
+        return abs(quantity) * 0.01
+
+    backtest = bt.Backtest(root, data, commissions=commission, integer_positions=False)
+    backtest.run()
+
+    # The commission is 0.01 per unit traded, wherever in the tree the trade happens.
+    # Each name trades at most once per date here, so the report's quantities are the executions.
+    traded = backtest.strategy.get_transactions()["quantity"].abs().groupby(level="Date").sum()
+    fees = backtest.strategy.fees
+    assert fees.sum() > 0
+    pd.testing.assert_series_equal(fees[fees != 0], traded * 0.01, check_names=False)
+
+
 def test_strategy_combined_universe_regression():
     """This test checks for regressions with children strategies of a parent strategy,
     and how those related to underlying securities"""
