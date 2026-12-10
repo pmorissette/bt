@@ -920,6 +920,82 @@ def test_nested_capital_flow_is_neutral_in_result():
     assert result.stats.loc["total_return", "nested"] == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize("amount", [500.0, -500.0, -1000.0])
+def test_capital_flow_after_price_move_is_return_neutral(amount):
+    dates = pd.date_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"asset": [100.0, 110.0, 110.0, 121.0]}, index=dates)
+    strategy = bt.Strategy(
+        "flow",
+        [
+            bt.algos.RunOnce(),
+            bt.algos.SelectAll(),
+            bt.algos.WeighEqually(),
+            bt.algos.Rebalance(),
+            bt.algos.run_always(bt.AlgoStack(bt.algos.RunOnDate(dates[1]), bt.algos.CapitalFlow(amount))),
+        ],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000.0, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    s = backtest.strategy
+    # Ten shares rise from 100 to 110 before the flow arrives: a 10% return.
+    assert s.values.loc[dates[1]] == pytest.approx(1100.0 + amount)
+    assert s.prices.loc[dates[1]] == pytest.approx(110.0)
+    # The next move is earned on the value after the flow.
+    assert s.prices.loc[dates[3]] == pytest.approx(110.0 * s.values.loc[dates[3]] / s.values.loc[dates[2]])
+
+
+@pytest.mark.parametrize("deposit", [1000.0, 1e6, 1e9])
+def test_capital_flow_into_emptied_strategy_keeps_price(deposit):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"asset": [100.0, 110.0, 110.0, 110.0, 121.0]}, index=dates)
+
+    def withdraw_then_deposit(target):
+        if target.now == dates[1]:
+            target.flatten()
+            target.update(target.now)
+            # A computed withdrawal can leave a rounding residue behind.
+            target.adjust(-(target.value - 1e-12))
+        elif target.now == dates[3]:
+            target.adjust(deposit)
+        return True
+
+    strategy = bt.Strategy(
+        "s",
+        [withdraw_then_deposit, bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000.0, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    s = backtest.strategy
+    assert s.values.loc[dates[2]] < 1e-11
+    assert s.values.loc[dates[3]] == pytest.approx(deposit)
+    # The 10% gain is kept, and cash neither gains nor loses on the deposit.
+    assert s.prices.loc[dates[1] :].tolist() == pytest.approx([110.0] * 4)
+
+
+def test_monthly_contributions_do_not_change_price_index():
+    rng = np.random.default_rng(7)
+    dates = pd.bdate_range("2020-01-01", "2022-12-30")
+    prices = pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0.0003, 0.012, (len(dates), 3)), axis=0)), index=dates, columns=["a", "b", "c"])
+
+    def backtest(contribution):
+        algos = [bt.algos.RunMonthly()]
+        if contribution:
+            algos.append(bt.algos.CapitalFlow(contribution))
+        algos += [bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()]
+        return bt.Backtest(bt.Strategy("s", algos), prices, initial_capital=10000.0, integer_positions=False, progress_bar=False)
+
+    plain = backtest(0.0)
+    contributing = backtest(1000.0)
+    plain.run()
+    contributing.run()
+
+    # Contributions invested at the same weights scale the holdings, not the returns.
+    assert contributing.strategy.values.iloc[-1] > plain.strategy.values.iloc[-1]
+    pd.testing.assert_series_equal(contributing.strategy.prices, plain.strategy.prices, rtol=1e-12)
+
+
 def test_can_disable_progress_bar_from_run():
     from contextlib import redirect_stderr
     from io import StringIO

@@ -2272,10 +2272,12 @@ def test_fail_if_0_base_in_return_calc():
 
     c1.adjust(-100)
     s.update(dts[1])
+    s.update(dts[2])
 
+    # c1 has no value left to measure a return on.
     try:
-        c1.adjust(-100)
-        s.update(dts[1])
+        c1.adjust(-100, flow=False)
+        s.update(dts[2])
         assert False
     except ZeroDivisionError as e:
         if "Could not update" not in str(e):

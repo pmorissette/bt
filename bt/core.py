@@ -20,6 +20,10 @@ ALLOCATE_RTOL = 4 * np.finfo(float).eps
 # How far, in shares, the whole-share search in SecurityBase.allocate looks past a
 # commission jump for a quantity that fits before it gives up.
 ALLOCATE_MAX_REACH = 2**40
+# A strategy's previous value smaller than this fraction of its current value or of the
+# date's flows is lost in their rounding (an emptied account receiving a deposit, say),
+# so a return measured on it would be noise.
+FLOW_BASE_RTOL = np.sqrt(np.finfo(float).eps)
 
 
 @cy.locals(x=cy.double)
@@ -889,7 +893,12 @@ class StrategyBase(Node):
 
             else:
                 bottom = self._last_value + self._net_flows
-                if not is_zero(bottom):
+                base_scale = max(abs(self._value), abs(self._net_flows))
+                if not is_zero(self._last_value) and abs(self._last_value) > FLOW_BASE_RTOL * base_scale:
+                    # Flows arrive after the date's prices have been marked, so take
+                    # them out of the value rather than adding them to the base.
+                    ret = (self._value - self._net_flows) / self._last_value - 1
+                elif not is_zero(bottom):
                     ret = self._value / (self._last_value + self._net_flows) - 1
                 else:
                     if is_zero(self._value):
@@ -993,17 +1002,15 @@ class StrategyBase(Node):
               otherwise ValueError is raised before accounting state changes.
             * update (bool): Force update?
             * flow (bool): Is this adjustment external capital, such as a monthly
-              contribution? Flows are intended to be excluded from this
-              strategy's and its ancestors' performance (price index), subject
-              to the current-bar limitations below. A non-flow (flow=False)
+              contribution? Flows are excluded from this strategy's and its
+              ancestors' performance (price index). A non-flow (flow=False)
               does impact performance, for example a commission or dividend.
 
         Note:
-            The current ordinary-strategy return calculation has known defects:
-            a same-bar external flow can incorrectly change reported returns
-            or cause a zero-base error despite positive remaining value.
-            See :class:`~bt.algos.CapitalFlow` for an example and the distinction
-            between account value and price-based performance statistics.
+            A flow made after the strategy has been valued at the current
+            date's prices, as Algos do, is taken out of that date's value
+            before the date's return is calculated. That return is measured on
+            the previous value, and later returns on the value after the flow.
 
         """
         if flow and not math.isfinite(amount):
