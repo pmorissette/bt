@@ -555,7 +555,7 @@ class StrategyBase(Node):
     @property
     def fees(self):
         """
-        TimeSeries of fees.
+        TimeSeries of fees, including those charged to child strategies.
         """
         if self.root.stale:
             self.root.update(self.now, None)
@@ -767,6 +767,7 @@ class StrategyBase(Node):
         coupons=cy.double,
         notl_val=cy.double,
         bidoffer_paid=cy.double,
+        child_fees=cy.double,
     )
     def update(self, date, data=None, inow=None):
         """
@@ -827,6 +828,7 @@ class StrategyBase(Node):
         notl_val = 0.0  # Capital doesn't count towards notional value
 
         bidoffer_paid = 0.0
+        child_fees = 0.0
         coupons = 0
         if self.children:
             for c in self._childrenv:
@@ -846,6 +848,10 @@ class StrategyBase(Node):
 
                 if self._bidoffer_set:
                     bidoffer_paid += c.bidoffer_paid
+
+                # Fees charged to a child strategy are part of this strategy's costs too.
+                if not c._issec:
+                    child_fees += c._fees_arr[inow]
 
         self._capital += coupons
         val += coupons
@@ -970,7 +976,7 @@ class StrategyBase(Node):
         # we should update it every time we call "update".
         # Same for fees and flows
         self._cash_arr[inow] = self._capital
-        self._fees_arr[inow] = self._last_fee
+        self._fees_arr[inow] = self._last_fee + child_fees
         self._all_flows_arr[inow] = self._net_flows
 
         # update paper trade if necessary
