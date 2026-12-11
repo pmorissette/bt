@@ -1826,7 +1826,9 @@ class PTE_Rebalance(Algo):
     Triggers a rebalance when PTE from static weights is past a level.
 
     Current weights sum each Security's multiplier-aware exposure by name,
-    including same-name holdings in different strategy sleeves.
+    including same-name holdings in different strategy sleeves. Prices of
+    securities outside the strategy's own universe, such as a sleeve's
+    holdings, are read from the data the strategy was set up with.
     Securities with no current position and no nonzero target weight are
     excluded, so missing prices for inactive securities do not block the check.
     Standard sample covariance uses nonzero deviations from the target when
@@ -1871,7 +1873,17 @@ class PTE_Rebalance(Algo):
         positions = target.positions.loc[target.now]
         if positions is None:
             return True
-        prices = target.universe.loc[target.now, positions.index]
+        # Keep quotes from the strategy's universe, including synthetic sleeve prices.
+        universe = target.universe
+        names = positions.index.union(self.target_weights.columns, sort=False)
+        missing = names.difference(universe.columns, sort=False)
+        if len(missing):
+            original = target._original_data
+            available = missing.intersection(original.columns, sort=False)
+            if len(available):
+                present = names.intersection(universe.columns, sort=False)
+                universe = pd.concat([universe.loc[:, present], original.loc[: target.now, available]], axis=1)
+        prices = universe.loc[target.now, positions.index]
         if prices is None:
             return True
 
@@ -1904,7 +1916,7 @@ class PTE_Rebalance(Algo):
                 weights[c] -= target_weights[c]
 
         t0 = target.now - self.lag
-        prc = target.universe.loc[t0 - self.lookback : t0, cols]
+        prc = universe.loc[t0 - self.lookback : t0, cols]
         returns = bt.ffn.to_returns(prc)
 
         # A zero deviation contributes no tracking variance, even when its

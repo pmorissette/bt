@@ -4654,6 +4654,58 @@ def test_PTE_Rebalance_nested_multipliers(covar_method, lazy, multiplier, revers
     assert strategy.value == pytest.approx(100_000)
 
 
+@pytest.mark.parametrize("covar_method", ["standard", "ledoit-wolf"])
+@pytest.mark.parametrize(("target_weight", "should_rebalance"), [(1.0, False), (0.5, True)])
+def test_PTE_Rebalance_reads_sleeve_holdings_outside_own_universe(covar_method, target_weight, should_rebalance):
+    dates = pd.date_range("2020-01-01", periods=9)
+    quotes = np.array([100, 104, 99, 108, 102, 112, 105, 118, 110], dtype=float)
+    data = pd.DataFrame({"a": quotes}, index=dates)
+    strategy = bt.Strategy("root", children=[bt.Strategy("sleeve", children=[bt.Security("a")])])
+    strategy.use_integer_positions(False)
+    strategy.setup(data)
+    strategy.update(dates[-1])
+    strategy.adjust(100_000)
+    strategy.allocate(100_000, "sleeve")
+    strategy["sleeve"].rebalance(1.0, "a")
+    # The root's universe has its sleeve's price, not the security the sleeve holds.
+    assert "a" not in strategy.universe.columns
+    algo = bt.algos.PTE_Rebalance(
+        0.01,
+        pd.DataFrame({"a": target_weight}, index=dates),
+        lookback=pd.DateOffset(days=8),
+        covar_method=covar_method,
+    )
+
+    returns = quotes[1:] / quotes[:-1] - 1
+    variance = np.var(returns, ddof=1 if covar_method == "standard" else 0)
+    expected_pte = abs(1.0 - target_weight) * np.sqrt(252 * variance)
+    assert (expected_pte > 0.01) == should_rebalance
+    assert bool(algo(strategy)) == should_rebalance
+
+
+@pytest.mark.parametrize("covar_method", ["standard", "ledoit-wolf"])
+def test_PTE_Rebalance_uses_sleeve_price_alongside_underlying_quote(covar_method):
+    dates = pd.date_range("2020-01-01", periods=9)
+    quotes = np.array([100, 104, 99, 108, 102, 112, 105, 118, 110], dtype=float)
+    sleeve_prices = np.array([100, 101, 101, 103, 102, 104, 104, 107, 105], dtype=float)
+    strategy = bt.Strategy("root", children=[bt.Strategy("sleeve", children=[bt.Security("a")])])
+    strategy.use_integer_positions(False)
+    strategy.setup(pd.DataFrame({"a": quotes}, index=dates))
+    strategy.update(dates[-1])
+    strategy.adjust(100_000)
+    strategy.allocate(100_000, "sleeve")
+    strategy["sleeve"].rebalance(1.0, "a")
+    strategy.update(dates[-1])
+    strategy.universe["sleeve"] = sleeve_prices
+    weights = pd.DataFrame({"a": 0.4, "sleeve": 0.6, "inactive": 0.0}, index=dates)
+
+    algo = bt.algos.PTE_Rebalance(0.01, weights, lookback=pd.DateOffset(days=8), covar_method=covar_method)
+    assert algo(strategy)
+
+    algo.PTE_volatility_cap = 10.0
+    assert not algo(strategy)
+
+
 @pytest.mark.parametrize("algo_type", [algos.TargetVol, algos.PTE_Rebalance])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
