@@ -2050,6 +2050,17 @@ def test_select_types_includes_lazily_added_children():
     assert s.temp.pop("selected") == ["c1", "c2"]
 
 
+@pytest.mark.parametrize(
+    ("include_types", "expected"),
+    [((bt.core.Node,), ["a", "b"]), ((bt.HedgeSecurity,), ["b"])],
+)
+def test_select_types_prefers_active_child_with_same_name(include_types, expected):
+    strategy = bt.Strategy("s", children=[bt.Security("a"), bt.HedgeSecurity("a", lazy_add=True), bt.HedgeSecurity("b", lazy_add=True)])
+
+    assert algos.SelectTypes(include_types=include_types)(strategy)
+    assert strategy.temp["selected"] == expected
+
+
 def test_select_types_trades_securities_given_by_name():
     dates = pd.date_range("2024-01-01", periods=3)
     data = pd.DataFrame({"a": [100.0, 110.0, 121.0], "b": [50.0, 50.0, 50.0]}, index=dates)
