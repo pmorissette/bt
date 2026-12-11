@@ -3053,6 +3053,119 @@ def test_backtest_cost_model_rejects_invalid_market_data(
 
 
 @pytest.mark.parametrize("market_input", ["volume", "volatility"])
+@pytest.mark.parametrize(
+    "dtype",
+    [np.complex64, pd.SparseDtype(np.complex128, 0j), "category", object],
+    ids=["dense", "sparse", "category", "boxed"],
+)
+def test_backtest_cost_model_rejects_nonreal_market_data(market_input, dtype):
+    prices, volume, volatility = _impact_universe(n_periods=2, n_securities=1)
+    frames = {"volume": volume, "volatility": volatility}
+    frame = frames[market_input]
+    observations = frame.iloc[:, 0].tolist()
+    # In an object column, NumPy complex scalars can still discard their
+    # imaginary part during conversion to float.
+    observations[-1] = np.complex64(observations[-1] + 1j)
+    values = pd.Series(observations, index=frame.index, dtype=dtype)
+    frames[market_input] = values.to_frame(name=frame.columns[0])
+    original = frames[market_input].copy(deep=True)
+
+    with pytest.raises(ValueError, match=rf"{market_input}.*real"):
+        bt.Backtest(
+            _ew_strategy(),
+            prices,
+            commissions=bt.SqrtCostModel(),
+            volume=frames["volume"],
+            volatility=frames["volatility"],
+        )
+
+    pd.testing.assert_frame_equal(frames[market_input], original)
+
+
+@pytest.mark.parametrize("market_input", ["volume", "volatility"])
+@pytest.mark.parametrize("numpy_first", [False, True])
+def test_backtest_cost_model_preserves_native_complex_object_error(market_input, numpy_first):
+    prices, volume, volatility = _impact_universe(n_periods=2, n_securities=1)
+    frames = {"volume": volume, "volatility": volatility}
+    frame = frames[market_input]
+    column = frame.columns[0]
+    observation = complex(frame.iloc[0, 0], 1)
+    observations = [observation, np.complex64(observation)]
+    if numpy_first:
+        observations.reverse()
+    frame[column] = pd.Series(observations, index=frame.index, dtype=object)
+
+    with pytest.raises(TypeError):
+        bt.Backtest(
+            _ew_strategy(),
+            prices,
+            commissions=bt.SqrtCostModel(),
+            volume=frames["volume"],
+            volatility=frames["volatility"],
+        )
+
+
+def test_backtest_cost_model_preserves_native_validation_of_both_frames():
+    prices, volume, volatility = _impact_universe(n_periods=2, n_securities=1)
+    volume = volume + 1j
+    volatility.iloc[-1, 0] = -1.0
+
+    with pytest.raises(ValueError, match="volatility.*non-negative"):
+        bt.Backtest(_ew_strategy(), prices, commissions=bt.SqrtCostModel(), volume=volume, volatility=volatility)
+
+
+@pytest.mark.parametrize("market_input", ["volume", "volatility"])
+@pytest.mark.parametrize(
+    "subtype, fill_type, fill_observed",
+    [
+        (object, np.complex64, True),
+        (object, complex, True),
+        (object, np.complex64, False),
+        (float, complex, True),
+        (float, complex, False),
+        (int, complex, True),
+        (int, complex, False),
+    ],
+)
+def test_backtest_cost_model_checks_observed_sparse_fills(market_input, subtype, fill_type, fill_observed):
+    prices, volume, volatility = _impact_universe(n_periods=2, n_securities=2)
+    frames = {"volume": volume, "volatility": volatility}
+    frame = frames[market_input]
+    column = frame.columns[-1]
+    actual = frame[column].to_numpy(dtype=object, copy=True)
+    if subtype is int:
+        actual[:] = 16
+    fill = fill_type(actual[-1] + 1j)
+    try:
+        dtype = pd.SparseDtype(subtype, fill)
+    except ValueError:
+        if subtype is object:
+            raise
+        pytest.skip("This pandas version rejects a complex fill for a real sparse subtype")
+    if fill_observed:
+        actual[-1] = fill
+    values = pd.arrays.SparseArray(actual, dtype=dtype)
+    frames[market_input] = frame.assign(**{column: values})
+
+    def construct():
+        return bt.Backtest(
+            _ew_strategy(),
+            prices,
+            commissions=bt.SqrtCostModel(),
+            volume=frames["volume"],
+            volatility=frames["volatility"],
+        )
+
+    assert values.sp_index.npoints == (1 if fill_observed else 2)
+    if fill_observed:
+        with pytest.raises(ValueError, match=rf"{market_input}.*real"):
+            construct()
+    else:
+        aligned = getattr(construct(), market_input)
+        pd.testing.assert_frame_equal(aligned.iloc[1:], frames[market_input], check_dtype=subtype is object)
+
+
+@pytest.mark.parametrize("market_input", ["volume", "volatility"])
 def test_backtest_cost_model_accepts_zero_market_data(market_input):
     prices, volume, volatility = _impact_universe(n_periods=2, n_securities=1)
     frames = {"volume": volume, "volatility": volatility}
