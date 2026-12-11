@@ -477,6 +477,69 @@ def test_bankruptcy_on_split_date_leaves_strategy_flat(ratio, run_algo):
     pd.testing.assert_series_equal(unadjusted.values, expected.values)
 
 
+@pytest.mark.parametrize(("dtype", "position", "factor"), [("float16", 40_000.0, 2.0), ("float32", 2.0**80, 2.0**60)])
+@pytest.mark.parametrize("action", ["split", "dividend"])
+def test_corporate_action_preserves_finite_products(dtype, position, factor, action):
+    dates = pd.to_datetime(["2024-01-02", "2025-01-02"])
+    initial_capital = 2.0 * position
+    prices = pd.DataFrame({"a": [1.0, 1.0 / factor if action == "split" else 1.0]}, index=dates)
+    fills = pd.DataFrame(
+        {"quantity": [position], "price": [None]},
+        index=pd.MultiIndex.from_tuples([(dates[0], "a")], names=["Date", "Security"]),
+    )
+    actions = pd.DataFrame({"a": [factor]}, index=dates[1:], dtype=dtype)
+    empty = pd.DataFrame()
+    corporate_actions = bt.algos.CorporateActions(
+        dividends=actions if action == "dividend" else empty,
+        splits=actions if action == "split" else empty,
+    )
+    strategy = bt.Strategy("s", [bt.algos.ReplayTransactions("fills"), corporate_actions])
+    backtest = bt.Backtest(strategy, prices, initial_capital=initial_capital, integer_positions=False, additional_data={"fills": fills})
+    with np.errstate(over="raise", invalid="raise"):
+        backtest.run()
+
+    # The ratio and position are exactly representable; the product needs a wider range.
+    expected_product = position * factor
+    result = backtest.strategy
+    assert result["a"].position == (expected_product if action == "split" else position)
+    assert result.cash.loc[dates[-1]] == (position if action == "split" else position + expected_product)
+    assert result.values.loc[dates[-1]] == (initial_capital if action == "split" else initial_capital + expected_product)
+    assert result.get_transactions()["quantity"].to_list() == [position]
+
+
+@pytest.mark.parametrize("action", ["split", "dividend"])
+def test_corporate_action_preserves_integer_product_after_narrow_split(action):
+    dates = pd.to_datetime(["2024-01-02", "2025-01-02", "2026-01-02"])
+    prices = pd.DataFrame({"a": [1.0, 0.5, 0.25 if action == "split" else 0.5]}, index=dates)
+    fills = pd.DataFrame(
+        {"quantity": [20_000.0], "price": [None]},
+        index=pd.MultiIndex.from_tuples([(dates[0], "a")], names=["Date", "Security"]),
+    )
+    initial_split = pd.DataFrame({"a": [2.0]}, index=dates[1:2], dtype="float16")
+    follow_up_dates = dates[2:] if action == "split" else dates[1:2]
+    follow_up = pd.DataFrame({"a": [2]}, index=follow_up_dates, dtype="int8")
+    empty = pd.DataFrame()
+    strategy = bt.Strategy(
+        "s",
+        [
+            bt.algos.ReplayTransactions("fills"),
+            bt.algos.CorporateActions(empty, initial_split),
+            bt.algos.CorporateActions(follow_up if action == "dividend" else empty, follow_up if action == "split" else empty),
+        ],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=40_000.0, additional_data={"fills": fills})
+    with np.errstate(over="raise", invalid="raise"):
+        backtest.run()
+
+    # The first split leaves 40,000 shares. The integer action either doubles them or pays 80,000.
+    result = backtest.strategy
+    assert result.positions.loc[dates[1], "a"] == 40_000.0
+    assert result.positions.loc[dates[-1], "a"] == (80_000.0 if action == "split" else 40_000.0)
+    assert result.cash.loc[dates[-1]] == (20_000.0 if action == "split" else 100_000.0)
+    assert result.values.loc[dates[-1]] == (40_000.0 if action == "split" else 120_000.0)
+    assert result.get_transactions()["quantity"].to_list() == [20_000.0]
+
+
 @pytest.mark.parametrize("integer_positions", [False, True])
 @pytest.mark.parametrize("run_algo", [bt.algos.RunOnce, bt.algos.RunDaily])
 def test_insolvent_strategy_still_goes_bankrupt(run_algo, integer_positions):

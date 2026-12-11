@@ -5,6 +5,7 @@ A collection of Algos used to create Strategy logic.
 import abc
 import math
 import numbers
+import operator
 import random
 import re
 
@@ -1958,6 +1959,29 @@ class CapitalFlow(Algo):
         return True
 
 
+_ACTION_SCALAR_TYPES = (float, int, np.float16, np.float32, *(np.dtype(code).type for code in np.typecodes["AllInteger"]))
+
+
+def _multiply_corporate_action(left, right, *, multiply=operator.mul):
+    """Retry narrow floating-point overflow without changing finite native results."""
+    left_type, right_type = type(left), type(right)
+    if left_type is not np.float16 and left_type is not np.float32 and right_type is not np.float16 and right_type is not np.float32:
+        return multiply(left, right)
+    if not all(any(operand is scalar for scalar in _ACTION_SCALAR_TYPES) for operand in (left_type, right_type)):
+        return multiply(left, right)
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        product = multiply(left, right)
+    if math.isfinite(product):
+        return product
+
+    wide_product = float(left) * float(right)
+    if math.isfinite(wide_product):
+        return wide_product
+    # Retain the caller's NumPy error policy for genuinely nonfinite products.
+    return multiply(left, right)
+
+
 class CorporateActions(Algo):
     """
     Used to model dividends and share splits.
@@ -2053,7 +2077,8 @@ class CorporateActions(Algo):
                     if div != 0.0:
                         # Dividends are per unit of price, so scale by the contract size.
                         child = target.children[c]
-                        div_inflow += _promote_narrow_float(div * child._position) * _promote_narrow_float(child.multiplier)
+                        payment = _multiply_corporate_action(div, child._position)
+                        div_inflow += _promote_narrow_float(payment) * _promote_narrow_float(child.multiplier)
 
             target.adjust(div_inflow, flow=False)
 
@@ -2103,7 +2128,7 @@ class CorporateActions(Algo):
         for c, spl in ratios.items():
             child = target.children[c]
             position = child._position
-            child._position *= spl
+            child._position = _multiply_corporate_action(position, spl, multiply=operator.imul)
             # A split is not a trade. Record its change so transaction reports can leave it out.
             split_quantities = getattr(child, "_split_quantities", None)
             if split_quantities is None:
