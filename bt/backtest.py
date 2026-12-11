@@ -685,7 +685,9 @@ class Backtest:
         Calculate the turnover for the backtest.
 
         This function will calculate the turnover for the strategy. Turnover is
-        defined as the lesser of positive or negative outlays divided by NAV
+        defined as the lesser of positive or negative outlays divided by NAV.
+        Fixed income strategies do not use capital, so their outlays are divided
+        by notional value instead, as for weights.
         """
         s = self.strategy
         outlays = s.outlays
@@ -698,7 +700,8 @@ class Backtest:
         min_outlay = pd.DataFrame({"pos": outlaysp, "neg": outlaysn}).min(axis=1)
 
         # turnover is defined as min outlay / nav
-        mrg = pd.DataFrame({"outlay": min_outlay, "nav": s.values})
+        nav = s.notional_values if s.fixed_income else s.values
+        mrg = pd.DataFrame({"outlay": min_outlay, "nav": nav})
 
         return mrg["outlay"] / mrg["nav"]
 

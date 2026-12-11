@@ -833,6 +833,31 @@ def test_turnover():
     assert np.allclose(t.turnover[dts[4]], 76100.0 / 1015285)
 
 
+@pytest.mark.parametrize("initial_capital", [0.0, 1_000_000.0])
+def test_turnover_measures_fixed_income_strategies_on_notional(initial_capital):
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    weights = pd.DataFrame({"a": [1.0, 0.0], "b": [0.0, 1.0]}, index=dates[:2])
+    strategy = bt.FixedIncomeStrategy(
+        "fi",
+        [bt.algos.WeighTarget("weights"), bt.algos.SetNotional("notional"), bt.algos.Rebalance()],
+    )
+    backtest = bt.Backtest(
+        strategy,
+        prices,
+        initial_capital=initial_capital,
+        integer_positions=False,
+        progress_bar=False,
+        additional_data={"weights": weights, "notional": pd.Series(2_000_000.0, index=dates)},
+    )
+
+    bt.run(backtest)
+
+    # Capital is not used by a fixed income strategy: rotating its whole 2M book from a
+    # to b is 100% turnover, whatever the initial capital.
+    assert backtest.turnover.loc[dates].tolist() == pytest.approx([0.0, 1.0, 0.0])
+
+
 @pytest.mark.parametrize(
     ("weights", "expected"),
     [
