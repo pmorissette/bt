@@ -358,7 +358,9 @@ returns true if any algo returns true.</p>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Triggers a rebalance when PTE from static weights is past a level.</p>
 <p>Current weights sum each Security’s multiplier-aware exposure by name,
-including same-name holdings in different strategy sleeves.
+including same-name holdings in different strategy sleeves. Prices of
+securities outside the strategy’s own universe, such as a sleeve’s
+holdings, are read from the data the strategy was set up with.
 Securities with no current position and no nonzero target weight are
 excluded, so missing prices for inactive securities do not block the check.
 Standard sample covariance uses nonzero deviations from the target when

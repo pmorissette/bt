@@ -2410,7 +2410,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Triggers a rebalance when PTE from static weights is past a level.</span>
 
 <span class="sd">    Current weights sum each Security's multiplier-aware exposure by name,</span>
-<span class="sd">    including same-name holdings in different strategy sleeves.</span>
+<span class="sd">    including same-name holdings in different strategy sleeves. Prices of</span>
+<span class="sd">    securities outside the strategy's own universe, such as a sleeve's</span>
+<span class="sd">    holdings, are read from the data the strategy was set up with.</span>
 <span class="sd">    Securities with no current position and no nonzero target weight are</span>
 <span class="sd">    excluded, so missing prices for inactive securities do not block the check.</span>
 <span class="sd">    Standard sample covariance uses nonzero deviations from the target when</span>
@@ -2455,7 +2457,17 @@ window.runMermaid = runMermaid;</script>
         <span class="n">positions</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">positions</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">positions</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
-        <span class="n">prices</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">positions</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+        <span class="c1"># Keep quotes from the strategy's universe, including synthetic sleeve prices.</span>
+        <span class="n">universe</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="n">positions</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">target_weights</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">missing</span> <span class="o">=</span> <span class="n">names</span><span class="o">.</span><span class="n">difference</span><span class="p">(</span><span class="n">universe</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">missing</span><span class="p">):</span>
+            <span class="n">original</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">_original_data</span>
+            <span class="n">available</span> <span class="o">=</span> <span class="n">missing</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">original</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">available</span><span class="p">):</span>
+                <span class="n">present</span> <span class="o">=</span> <span class="n">names</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">universe</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+                <span class="n">universe</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">present</span><span class="p">],</span> <span class="n">original</span><span class="o">.</span><span class="n">loc</span><span class="p">[:</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">available</span><span class="p">]],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="n">prices</span> <span class="o">=</span> <span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">positions</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">prices</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
 
@@ -2488,7 +2500,7 @@ window.runMermaid = runMermaid;</script>
                 <span class="n">weights</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">-=</span> <span class="n">target_weights</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
 
         <span class="n">t0</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lag</span>
-        <span class="n">prc</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookback</span> <span class="p">:</span> <span class="n">t0</span><span class="p">,</span> <span class="n">cols</span><span class="p">]</span>
+        <span class="n">prc</span> <span class="o">=</span> <span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookback</span> <span class="p">:</span> <span class="n">t0</span><span class="p">,</span> <span class="n">cols</span><span class="p">]</span>
         <span class="n">returns</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">to_returns</span><span class="p">(</span><span class="n">prc</span><span class="p">)</span>
 
         <span class="c1"># A zero deviation contributes no tracking variance, even when its</span>
@@ -3204,6 +3216,14 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_untraded_securities</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">names</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return the names that are not children yet but are in the target's market data.</span>
+
+<span class="sd">    Securities given by name, or not given at all, only become children when first traded.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">names</span><span class="p">)</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+
+
 <div class="viewcode-block" id="ClosePositionsAfterDates">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.ClosePositionsAfterDates">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ClosePositionsAfterDates</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
@@ -3243,13 +3263,16 @@ window.runMermaid = runMermaid;</script>
         <span class="n">sec_names</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">)</span> <span class="ow">and</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">close_dates</span><span class="o">.</span><span class="n">index</span> <span class="ow">and</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">perm</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">]</span>
         <span class="p">]</span>
+        <span class="n">sec_names</span> <span class="o">+=</span> <span class="p">[</span><span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">_untraded_securities</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">close_dates</span><span class="o">.</span><span class="n">index</span><span class="p">)</span> <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">perm</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">]]</span>
 
         <span class="c1"># Check whether closed</span>
         <span class="n">is_closed</span> <span class="o">=</span> <span class="n">_localize_dates_like</span><span class="p">(</span><span class="n">close_dates</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">sec_names</span><span class="p">],</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
 
         <span class="c1"># Close position</span>
         <span class="k">for</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">is_closed</span><span class="p">[</span><span class="n">is_closed</span><span class="p">]</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">target</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">sec_name</span><span class="p">,</span> <span class="n">update</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="c1"># A security that has not been traded yet has no position to close.</span>
+            <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
+                <span class="n">target</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">sec_name</span><span class="p">,</span> <span class="n">update</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="n">target</span><span class="o">.</span><span class="n">perm</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">sec_name</span><span class="p">)</span>
 
         <span class="c1"># Now update</span>
@@ -3302,6 +3325,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">transactions</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="c1"># Find securities that are candidate for roll</span>
         <span class="n">sec_names</span> <span class="o">=</span> <span class="p">[</span><span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">)</span> <span class="ow">and</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">roll_data</span><span class="o">.</span><span class="n">index</span> <span class="ow">and</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">rolled</span><span class="p">]</span>
+        <span class="n">sec_names</span> <span class="o">+=</span> <span class="p">[</span><span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">_untraded_securities</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">roll_data</span><span class="o">.</span><span class="n">index</span><span class="p">)</span> <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">rolled</span><span class="p">]</span>
 
         <span class="c1"># Build and validate the complete due transaction plan before mutation.</span>
         <span class="n">due_rolls</span> <span class="o">=</span> <span class="n">roll_data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">sec_names</span><span class="p">]</span>
@@ -3311,6 +3335,9 @@ window.runMermaid = runMermaid;</script>
             <span class="n">factor_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">factor</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">factor_array</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">factor_array</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="s2">"biuf"</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">factor_array</span><span class="p">)</span><span class="o">.</span><span class="n">item</span><span class="p">():</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Roll factors and resulting quantities must be finite"</span><span class="p">)</span>
+            <span class="c1"># A security that has not been traded yet has no position to roll.</span>
+            <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
+                <span class="k">continue</span>
 
             <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">):</span>
                 <span class="k">try</span><span class="p">:</span>
@@ -3335,9 +3362,14 @@ window.runMermaid = runMermaid;</script>
 
         <span class="c1"># Apply the validated plan only after every due row has succeeded.</span>
         <span class="k">for</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">due_rolls</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
+            <span class="n">rolled</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">perm</span><span class="p">[</span><span class="s2">"rolled"</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
+                <span class="c1"># A destination receiving a position below must roll on a later call.</span>
+                <span class="k">if</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">transactions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">sec_name</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)):</span>
+                    <span class="n">rolled</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">sec_name</span><span class="p">)</span>
+                <span class="k">continue</span>
             <span class="n">security</span> <span class="o">=</span> <span class="n">target</span><span class="p">[</span><span class="n">sec_name</span><span class="p">]</span>
             <span class="n">position</span> <span class="o">=</span> <span class="n">security</span><span class="o">.</span><span class="n">position</span>
-            <span class="n">rolled</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">perm</span><span class="p">[</span><span class="s2">"rolled"</span><span class="p">]</span>
             <span class="n">already_rolled</span> <span class="o">=</span> <span class="n">sec_name</span> <span class="ow">in</span> <span class="n">rolled</span>
             <span class="c1"># Keep the marker visible to callbacks that invoke this Algo again.</span>
             <span class="n">rolled</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">sec_name</span><span class="p">)</span>
