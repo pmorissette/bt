@@ -1713,7 +1713,7 @@ class LimitWeights(Algo):
         return True
 
 
-def _estimate_covariance(algo, returns):
+def _estimate_covariance(algo, returns, *, standard_columns=None):
     """Share pairwise and complete-case sampling policy between volatility Algos."""
     # Keep branch-local selector reads observable to Algo subclasses.
     if algo.covar_method == "ledoit-wolf":
@@ -1723,6 +1723,8 @@ def _estimate_covariance(algo, returns):
             columns=returns.columns,
         )
     elif algo.covar_method == "standard":
+        if standard_columns is not None:
+            returns = returns.loc[:, standard_columns]
         covar = returns.cov()
     else:
         raise NotImplementedError("covar_method not implemented")
@@ -1827,6 +1829,8 @@ class PTE_Rebalance(Algo):
     including same-name holdings in different strategy sleeves.
     Securities with no current position and no nonzero target weight are
     excluded, so missing prices for inactive securities do not block the check.
+    Standard sample covariance uses nonzero deviations from the target when
+    calculating tracking error.
 
     Args:
         * PTE_volatility_cap: annualized volatility to target
@@ -1903,7 +1907,13 @@ class PTE_Rebalance(Algo):
         prc = target.universe.loc[t0 - self.lookback : t0, cols]
         returns = bt.ffn.to_returns(prc)
 
-        covar = _estimate_covariance(self, returns)
+        # A zero deviation contributes no tracking variance, even when its
+        # price history is too short to estimate its covariance.
+        active_columns = weights.index[weights != 0]
+        standard_columns = active_columns if 0 < len(active_columns) < len(weights) else None
+        covar = _estimate_covariance(self, returns, standard_columns=standard_columns)
+        if standard_columns is not None and covar.index.equals(standard_columns):
+            weights = weights.loc[standard_columns]
 
         PTE_vol = np.sqrt(np.matmul(weights.values.T, np.matmul(covar.values, weights.values)) * self.annualization_factor)
 
