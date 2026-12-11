@@ -1869,11 +1869,16 @@ class PTE_Rebalance(Algo):
         positions = target.positions.loc[target.now]
         if positions is None:
             return True
-        # Securities held in strategy sleeves, or only targeted, can be outside this
-        # strategy's own universe. Read them from the data it was set up with.
+        # Keep quotes from the strategy's universe, including synthetic sleeve prices.
         universe = target.universe
-        if not positions.index.union(self.target_weights.columns).isin(universe.columns).all():
-            universe = target._original_data.loc[: target.now]
+        names = positions.index.union(self.target_weights.columns, sort=False)
+        missing = names.difference(universe.columns, sort=False)
+        if len(missing):
+            original = target._original_data
+            available = missing.intersection(original.columns, sort=False)
+            if len(available):
+                present = names.intersection(universe.columns, sort=False)
+                universe = pd.concat([universe.loc[:, present], original.loc[: target.now, available]], axis=1)
         prices = universe.loc[target.now, positions.index]
         if prices is None:
             return True
