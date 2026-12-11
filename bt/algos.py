@@ -2722,8 +2722,8 @@ class RollPositionsAfterDates(Algo):
         for sec_name in due_rolls.index:
             rolled = target.perm["rolled"]
             if sec_name not in target.children:
-                # Nothing to close, but one that a roll below moves a position into must roll on later.
-                if sec_name not in transactions:
+                # A destination receiving a position below must roll on a later call.
+                if is_zero(transactions.get(sec_name, 0.0)):
                     rolled.add(sec_name)
                 continue
             security = target[sec_name]

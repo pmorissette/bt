@@ -5043,6 +5043,25 @@ def test_roll_positions_after_date_validates_untraded_securities(declared):
     assert "rolled" not in s.perm
 
 
+@pytest.mark.parametrize(("position", "factor"), [(0.0, 1.0), (2.0, 0.0)])
+def test_roll_positions_after_date_marks_lazy_target_of_zero_transfer(position, factor):
+    dates = pd.date_range("2024-01-01", periods=2)
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b", "c"])
+    roll = pd.DataFrame({"date": [dates[1], dates[1]], "target": ["b", "c"], "factor": [factor, 1.0]}, index=["a", "b"])
+    strategy = bt.Strategy("s", children=[bt.Security("a"), "b", "c"])
+    strategy.setup(data, roll=roll)
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(position, "a")
+    strategy.update(dates[1])
+
+    assert algos.RollPositionsAfterDates("roll")(strategy)
+    assert strategy.perm["rolled"] == {"a", "b"}
+    strategy.temp["selected"] = ["a", "b", "c"]
+    assert algos.SelectActive()(strategy)
+    assert strategy.temp["selected"] == ["c"]
+
+
 def test_roll_positions_after_date_rolls_on_a_lazily_added_target():
     s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2", lazy_add=True), bt.Security("c3", lazy_add=True)])
     dts = pd.date_range("2010-01-01", periods=3)
