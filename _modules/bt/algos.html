@@ -3147,7 +3147,8 @@ window.runMermaid = runMermaid;</script>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Sets temp['selected'] based on node type.</span>
 <span class="sd">    If temp['selected'] is already set, it will filter the existing</span>
-<span class="sd">    selection.</span>
+<span class="sd">    selection. Children declared by name or with ``lazy_add=True`` are</span>
+<span class="sd">    selected by their declared type before they are first traded.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * include_types (list): Types of nodes to include</span>
@@ -3163,7 +3164,13 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">exclude_types</span> <span class="o">=</span> <span class="n">exclude_types</span> <span class="ow">or</span> <span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="kc">None</span><span class="p">),)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">selected</span> <span class="o">=</span> <span class="p">[</span><span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_types</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">exclude_types</span><span class="p">)]</span>
+        <span class="n">nodes</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span>
+        <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">_lazy_children</span><span class="p">:</span>
+            <span class="c1"># Trading uses the active child when both registries have the same name.</span>
+            <span class="n">nodes</span> <span class="o">=</span> <span class="n">nodes</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">_lazy_children</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="n">nodes</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">child</span><span class="p">)</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="p">[</span><span class="n">sec_name</span> <span class="k">for</span> <span class="n">sec_name</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="n">nodes</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_types</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">exclude_types</span><span class="p">)]</span>
         <span class="k">if</span> <span class="n">selected</span> <span class="ow">and</span> <span class="s2">"selected"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">:</span>
             <span class="n">prior</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
             <span class="c1"># A local set avoids rescanning a long prior list for every child in</span>

@@ -1186,7 +1186,8 @@ or zero prices?</p></li>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Sets temp[‘selected’] based on node type.
 If temp[‘selected’] is already set, it will filter the existing
-selection.</p>
+selection. Children declared by name or with <code class="docutils literal notranslate"><span class="pre">lazy_add=True</span></code> are
+selected by their declared type before they are first traded.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
