@@ -4954,6 +4954,119 @@ def test_roll_positions_after_date_with_tz_aware_dates():
     assert s.perm["rolled"] == {"c1"}
 
 
+def test_close_positions_after_date_marks_lazily_added_securities():
+    # c2 is given by name and c3 with lazy_add=True: neither joins target.children until it is traded.
+    s = bt.Strategy("s", children=[bt.Security("c1"), "c2", bt.Security("c3", lazy_add=True)])
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
+    cutoffs = pd.DataFrame({"date": pd.to_datetime(["2010-01-02", "2010-01-02", "2010-01-03"])}, index=["c1", "c2", "c3"])
+
+    algo = algos.ClosePositionsAfterDates("cutoffs")
+    s.setup(data, cutoffs=cutoffs)
+    s.update(dts[0])
+    s.transact(100, "c1")
+
+    s.update(dts[1])
+    algo(s)
+    assert s["c1"].position == 0
+    assert "c2" not in s.children
+    assert s.perm["closed"] == {"c1", "c2"}
+
+    s.temp["selected"] = ["c1", "c2", "c3"]
+    assert algos.SelectActive()(s)
+    assert s.temp["selected"] == ["c3"]
+
+
+@pytest.mark.parametrize("declared", ["children", "lazy", "undeclared"])
+@pytest.mark.parametrize("algo", ["close", "roll"])
+def test_securities_past_their_date_stay_out_of_backtest(algo, declared):
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b", "c"])
+    # b is past its close or roll date before the backtest starts, so it is never selected.
+    if algo == "close":
+        dated = bt.algos.ClosePositionsAfterDates("dates")
+        table = pd.DataFrame({"date": [pd.Timestamp("2023-12-01")]}, index=["b"])
+    else:
+        dated = bt.algos.RollPositionsAfterDates("dates")
+        table = pd.DataFrame({"date": [pd.Timestamp("2023-12-01")], "target": ["c"], "factor": [1.0]}, index=["b"])
+    stack = [dated, bt.algos.RunDaily(), bt.algos.SelectAll(), bt.algos.SelectActive(), bt.algos.WeighEqually(), bt.algos.Rebalance()]
+    # Securities given lazily, or not given at all, only become children when first traded.
+    children = None if declared == "undeclared" else [bt.Security(name, lazy_add=declared == "lazy") for name in ["a", "b", "c"]]
+    backtest = bt.Backtest(
+        bt.Strategy("s", stack, children),
+        data,
+        initial_capital=1000.0,
+        integer_positions=False,
+        commissions=lambda q, p: 1.0,
+        additional_data={"dates": table},
+    )
+    backtest.run()
+
+    # One purchase each of a and c on the first date: 998 after two 1.0 commissions buys 4.99 of each.
+    assert backtest.strategy.fees.sum() == 2.0
+    assert backtest.strategy.positions[["a", "c"]].iloc[-1].tolist() == pytest.approx([4.99, 4.99])
+    assert backtest.strategy.value == pytest.approx(998.0)
+
+
+def test_roll_positions_after_date_marks_lazily_added_securities():
+    s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2", lazy_add=True), bt.Security("c3", lazy_add=True)])
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
+    roll = pd.DataFrame({"date": pd.to_datetime(["2010-01-02", "2010-01-02"]), "target": ["c3", "c3"], "factor": [0.5, 2.0]}, index=["c1", "c2"])
+
+    algo = algos.RollPositionsAfterDates("roll")
+    s.setup(data, roll=roll)
+    s.update(dts[0])
+    s.transact(100, "c1")
+
+    s.update(dts[1])
+    algo(s)
+    assert s["c1"].position == 0
+    assert s["c3"].position == 50
+    assert "c2" not in s.children
+    assert s.perm["rolled"] == {"c1", "c2"}
+
+
+@pytest.mark.parametrize("declared", ["children", "lazy", "undeclared"])
+def test_roll_positions_after_date_validates_untraded_securities(declared):
+    dts = pd.date_range("2010-01-01", periods=2)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2"], data=100.0)
+    roll = pd.DataFrame({"date": [dts[0]], "target": ["c2"], "factor": [np.nan]}, index=["c1"])
+    children = None if declared == "undeclared" else [bt.Security(name, lazy_add=declared == "lazy") for name in ["c1", "c2"]]
+    s = bt.Strategy("s", children=children)
+    s.setup(data, roll=roll)
+    s.update(dts[1])
+
+    # c1 has never been traded, but its due roll is still checked.
+    with pytest.raises(ValueError, match="must be finite"):
+        algos.RollPositionsAfterDates("roll")(s)
+    assert "rolled" not in s.perm
+
+
+def test_roll_positions_after_date_rolls_on_a_lazily_added_target():
+    s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2", lazy_add=True), bt.Security("c3", lazy_add=True)])
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
+    roll = pd.DataFrame({"date": [dts[0], dts[0]], "target": ["c2", "c3"], "factor": [1.0, 1.0]}, index=["c1", "c2"])
+
+    algo = algos.RollPositionsAfterDates("roll")
+    s.setup(data, roll=roll)
+    s.update(dts[0])
+    s.transact(100, "c1")
+
+    # c2 is due as well, but it receives c1's position in this call, so it rolls on in the next.
+    s.update(dts[1])
+    algo(s)
+    assert s["c2"].position == 100
+    assert s.perm["rolled"] == {"c1"}
+
+    s.update(dts[2])
+    algo(s)
+    assert s["c2"].position == 0
+    assert s["c3"].position == 100
+    assert s.perm["rolled"] == {"c1", "c2"}
+
+
 @pytest.fixture(params=[(bt.Strategy, bt.Security), (bt.FixedIncomeStrategy, bt.FixedIncomeSecurity)], ids=["equity", "fixed-income"])
 def roll_strategy(request):
     strategy_type, security_type = request.param

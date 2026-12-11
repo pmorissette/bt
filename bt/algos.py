@@ -2579,6 +2579,14 @@ class SelectTypes(Algo):
         return True
 
 
+def _untraded_securities(target, names):
+    """Return the names that are not children yet but are in the target's market data.
+
+    Securities given by name, or not given at all, only become children when first traded.
+    """
+    return [name for name in dict.fromkeys(names) if name not in target.children and name in target.universe.columns]
+
+
 class ClosePositionsAfterDates(Algo):
     """
     Close positions on securities after a given date.
@@ -2616,13 +2624,16 @@ class ClosePositionsAfterDates(Algo):
         sec_names = [
             sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in close_dates.index and sec_name not in target.perm["closed"]
         ]
+        sec_names += [sec_name for sec_name in _untraded_securities(target, close_dates.index) if sec_name not in target.perm["closed"]]
 
         # Check whether closed
         is_closed = _localize_dates_like(close_dates.loc[sec_names], target.now) <= target.now
 
         # Close position
         for sec_name in is_closed[is_closed].index:
-            target.close(sec_name, update=False)
+            # A security that has not been traded yet has no position to close.
+            if sec_name in target.children:
+                target.close(sec_name, update=False)
             target.perm["closed"].add(sec_name)
 
         # Now update
@@ -2672,6 +2683,7 @@ class RollPositionsAfterDates(Algo):
         transactions = {}
         # Find securities that are candidate for roll
         sec_names = [sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in roll_data.index and sec_name not in rolled]
+        sec_names += [sec_name for sec_name in _untraded_securities(target, roll_data.index) if sec_name not in rolled]
 
         # Build and validate the complete due transaction plan before mutation.
         due_rolls = roll_data.loc[sec_names]
@@ -2681,6 +2693,9 @@ class RollPositionsAfterDates(Algo):
             factor_array = np.asarray(factor)
             if factor_array.ndim != 0 or factor_array.dtype.kind not in "biuf" or not np.isfinite(factor_array).item():
                 raise ValueError("Roll factors and resulting quantities must be finite")
+            # A security that has not been traded yet has no position to roll.
+            if sec_name not in target.children:
+                continue
 
             with np.errstate(over="raise", invalid="raise"):
                 try:
@@ -2705,9 +2720,14 @@ class RollPositionsAfterDates(Algo):
 
         # Apply the validated plan only after every due row has succeeded.
         for sec_name in due_rolls.index:
+            rolled = target.perm["rolled"]
+            if sec_name not in target.children:
+                # Nothing to close, but one that a roll below moves a position into must roll on later.
+                if sec_name not in transactions:
+                    rolled.add(sec_name)
+                continue
             security = target[sec_name]
             position = security.position
-            rolled = target.perm["rolled"]
             already_rolled = sec_name in rolled
             # Keep the marker visible to callbacks that invoke this Algo again.
             rolled.add(sec_name)
