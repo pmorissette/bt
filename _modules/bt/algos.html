@@ -2292,7 +2292,7 @@ window.runMermaid = runMermaid;</script>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_estimate_covariance</span><span class="p">(</span><span class="n">algo</span><span class="p">,</span> <span class="n">returns</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_estimate_covariance</span><span class="p">(</span><span class="n">algo</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Share pairwise and complete-case sampling policy between volatility Algos."""</span>
     <span class="c1"># Keep branch-local selector reads observable to Algo subclasses.</span>
     <span class="k">if</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"ledoit-wolf"</span><span class="p">:</span>
@@ -2302,6 +2302,8 @@ window.runMermaid = runMermaid;</script>
             <span class="n">columns</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="k">elif</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"standard"</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">returns</span> <span class="o">=</span> <span class="n">returns</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">standard_columns</span><span class="p">]</span>
         <span class="n">covar</span> <span class="o">=</span> <span class="n">returns</span><span class="o">.</span><span class="n">cov</span><span class="p">()</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">"covar_method not implemented"</span><span class="p">)</span>
@@ -2411,6 +2413,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    including same-name holdings in different strategy sleeves.</span>
 <span class="sd">    Securities with no current position and no nonzero target weight are</span>
 <span class="sd">    excluded, so missing prices for inactive securities do not block the check.</span>
+<span class="sd">    Standard sample covariance uses nonzero deviations from the target when</span>
+<span class="sd">    calculating tracking error.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * PTE_volatility_cap: annualized volatility to target</span>
@@ -2487,7 +2491,13 @@ window.runMermaid = runMermaid;</script>
         <span class="n">prc</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookback</span> <span class="p">:</span> <span class="n">t0</span><span class="p">,</span> <span class="n">cols</span><span class="p">]</span>
         <span class="n">returns</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">to_returns</span><span class="p">(</span><span class="n">prc</span><span class="p">)</span>
 
-        <span class="n">covar</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">)</span>
+        <span class="c1"># A zero deviation contributes no tracking variance, even when its</span>
+        <span class="c1"># price history is too short to estimate its covariance.</span>
+        <span class="n">active_columns</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
+        <span class="n">standard_columns</span> <span class="o">=</span> <span class="n">active_columns</span> <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">active_columns</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">covar</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="n">standard_columns</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">covar</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">standard_columns</span><span class="p">):</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">standard_columns</span><span class="p">]</span>
 
         <span class="n">PTE_vol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matmul</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">matmul</span><span class="p">(</span><span class="n">covar</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">weights</span><span class="o">.</span><span class="n">values</span><span class="p">))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">annualization_factor</span><span class="p">)</span>
 

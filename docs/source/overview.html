@@ -360,7 +360,9 @@ returns true if any algo returns true.</p>
 <p>Current weights sum each Security’s multiplier-aware exposure by name,
 including same-name holdings in different strategy sleeves.
 Securities with no current position and no nonzero target weight are
-excluded, so missing prices for inactive securities do not block the check.</p>
+excluded, so missing prices for inactive securities do not block the check.
+Standard sample covariance uses nonzero deviations from the target when
+calculating tracking error.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
