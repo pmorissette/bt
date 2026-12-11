@@ -2503,7 +2503,8 @@ class SelectTypes(Algo):
     """
     Sets temp['selected'] based on node type.
     If temp['selected'] is already set, it will filter the existing
-    selection.
+    selection. Children declared by name or with ``lazy_add=True`` are
+    selected by their declared type before they are first traded.
 
     Args:
         * include_types (list): Types of nodes to include
@@ -2519,7 +2520,9 @@ class SelectTypes(Algo):
         self.exclude_types = exclude_types or (type(None),)
 
     def __call__(self, target):
-        selected = [sec_name for sec_name, sec in target.children.items() if isinstance(sec, self.include_types) and not isinstance(sec, self.exclude_types)]
+        # Lazily added children join target.children only when first traded.
+        nodes = [*target.children.items(), *target._lazy_children.items()]
+        selected = [sec_name for sec_name, sec in nodes if isinstance(sec, self.include_types) and not isinstance(sec, self.exclude_types)]
         if selected and "selected" in target.temp:
             prior = target.temp["selected"]
             # A local set avoids rescanning a long prior list for every child in
