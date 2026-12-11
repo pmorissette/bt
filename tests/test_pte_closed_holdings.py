@@ -79,3 +79,44 @@ def test_pte_retains_unheld_nonzero_targets(covar_method):
 
     assert strategy["new"].position == 0
     assert algo(strategy)
+
+
+@pytest.mark.parametrize(
+    "has_history, target_weight, cap, sells",
+    [
+        (False, 0.5, 0.05, True),
+        (True, 0.5, 0.05, True),
+        (False, 0.49, 0.05, False),
+        (False, 0.5, 1.30, False),
+    ],
+)
+def test_pte_ignores_missing_history_for_exactly_matched_holding(has_history, target_weight, cap, sells):
+    dates = pd.date_range("2020-01-01", periods=9)
+    prices = pd.DataFrame(
+        {"a": [100, 105, 95, 110, 90, 115, 105, 100, 80], "b": 100.0},
+        index=dates,
+    )
+    if not has_history:
+        prices.loc[dates[:7], "b"] = np.nan
+    targets = pd.DataFrame({"a": 0.0, "b": target_weight}, index=dates)
+    gate = bt.algos.PTE_Rebalance(cap, targets, lookback=pd.DateOffset(days=7))
+    rebalance = bt.AlgoStack(gate, bt.algos.WeighTarget(targets), bt.algos.Rebalance())
+
+    def fund_and_check(strategy):
+        if strategy.now == dates[-2]:
+            strategy.transact(5, "a")
+            strategy.transact(5, "b")
+            strategy.update(strategy.now)
+            rebalance(strategy)
+        return True
+
+    strategy = bt.Strategy("s", [fund_and_check], children=[bt.Security("a"), bt.Security("b")])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1_000, integer_positions=False)
+    backtest.run()
+
+    # A's sample tracking error annualizes to about 128% when B is exactly matched.
+    # Selling A releases 500 in cash and avoids the next day's total loss of 100.
+    assert backtest.strategy["a"].position == (0 if sells else 5)
+    assert backtest.strategy["b"].position == 5
+    assert backtest.strategy.capital == (500 if sells else 0)
+    assert backtest.strategy.value == (1_000 if sells else 900)
