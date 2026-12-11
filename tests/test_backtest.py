@@ -490,6 +490,37 @@ def test_insolvent_strategy_still_goes_bankrupt(run_algo, integer_positions):
     assert (s.values.iloc[3:] == -500_000.0).all()
 
 
+@pytest.mark.parametrize("integer_positions", [False, True])
+@pytest.mark.parametrize("debit_kind", ["withdrawal", "dividend"])
+def test_rebalance_keeps_positions_closed_after_intrabar_bankruptcy(integer_positions, debit_kind):
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 100.0, 110.0]}, index=dates)
+    if debit_kind == "withdrawal":
+        debit = bt.algos.CapitalFlow(-1250.0)
+    else:
+        dividends = pd.DataFrame({"a": [125.0]}, index=dates[1:2])
+        debit = bt.algos.CorporateActions(dividends, pd.DataFrame())
+
+    def apply_debit(target):
+        if target.now == dates[1]:
+            debit(target)
+            if debit_kind == "dividend":
+                # Exercise an already-liquidated account as well as a stale one.
+                assert target.value == pytest.approx(-250.0)
+        return True
+
+    strategy = bt.Strategy("short", [apply_debit, bt.algos.WeighSpecified(a=-1.0), bt.algos.Rebalance()])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000.0, integer_positions=integer_positions)
+    backtest.run()
+
+    # The short sale raises 1,000. The debit costs 1,250 and covering costs 1,000.
+    result = backtest.strategy
+    assert result.bankrupt
+    np.testing.assert_allclose(result.positions.loc[dates, "a"], [-10.0, 0.0, 0.0])
+    np.testing.assert_allclose(result.cash.loc[dates], [2000.0, -250.0, -250.0])
+    np.testing.assert_allclose(result.values.loc[dates], [1000.0, -250.0, -250.0])
+
+
 @pytest.mark.parametrize(("last_prices", "child_price"), [([50.0, 55.0, 60.0], -50.0), ([0.0, 5.0, 10.0], -200.0)])
 def test_bankrupt_child_paper_portfolio_stays_flat(last_prices, child_price):
     dates = pd.date_range("2024-06-03", periods=5)
