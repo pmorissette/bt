@@ -2203,6 +2203,7 @@ class Rebalance(Algo):
     security targets that require an adjustment are checked for missing or infinite
     prices before mutation. Capital allocations also require a nonzero price;
     quantity-based fixed-income trades and closing positions allow zero prices.
+    Rebalancing skips trades if the root strategy has declared bankruptcy.
 
     Requires:
         * weights
@@ -2275,6 +2276,10 @@ class Rebalance(Algo):
                 base = target.notional_value
         else:
             base = target.value
+
+        # Reading the base can refresh a stale tree and trigger liquidation.
+        if target.root.bankrupt:
+            return True
 
         # Child weights describe the investable slice; retain total value as the
         # stable base so repeated cash-aware rebalances remain idempotent.
