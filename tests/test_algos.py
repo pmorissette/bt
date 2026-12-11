@@ -2033,6 +2033,47 @@ def test_select_types():
     assert s.temp.pop("selected") == ["c1", "c2", "c3"]
 
 
+def test_select_types_includes_lazily_added_children():
+    # Children given by name or with lazy_add=True are only added to target.children when first traded.
+    s = bt.Strategy("p", children=[bt.Security("c1"), "c2", bt.HedgeSecurity("c3", lazy_add=True), bt.Security("c4", lazy_add=True)])
+
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3", "c4"], data=100.0)
+    s.setup(data)
+    s.update(dts[0])
+
+    assert algos.SelectTypes(include_types=(bt.Security,))(s)
+    assert s.temp.pop("selected") == ["c1", "c2", "c4"]
+
+    s.temp["selected"] = ["c1", "c2", "c3"]
+    assert algos.SelectTypes(exclude_types=(bt.HedgeSecurity,))(s)
+    assert s.temp.pop("selected") == ["c1", "c2"]
+
+
+@pytest.mark.parametrize(
+    ("include_types", "expected"),
+    [((bt.core.Node,), ["a", "b"]), ((bt.HedgeSecurity,), ["b"])],
+)
+def test_select_types_prefers_active_child_with_same_name(include_types, expected):
+    strategy = bt.Strategy("s", children=[bt.Security("a"), bt.HedgeSecurity("a", lazy_add=True), bt.HedgeSecurity("b", lazy_add=True)])
+
+    assert algos.SelectTypes(include_types=include_types)(strategy)
+    assert strategy.temp["selected"] == expected
+
+
+def test_select_types_trades_securities_given_by_name():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 110.0, 121.0], "b": [50.0, 50.0, 50.0]}, index=dates)
+    stack = [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.SelectTypes(include_types=(bt.Security,)), bt.algos.WeighEqually(), bt.algos.Rebalance()]
+
+    backtest = bt.Backtest(bt.Strategy("s", stack, ["a", "b"]), data, initial_capital=1000.0, integer_positions=False)
+    backtest.run()
+
+    # 500 in each name on the first date: 5 of a and 10 of b, then a gains 21%.
+    assert backtest.strategy.positions.iloc[-1].to_dict() == {"a": 5.0, "b": 10.0}
+    assert backtest.strategy.value == pytest.approx(1105.0)
+
+
 @pytest.mark.parametrize(
     "prior,expected",
     [
