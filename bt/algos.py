@@ -1824,7 +1824,9 @@ class PTE_Rebalance(Algo):
     Triggers a rebalance when PTE from static weights is past a level.
 
     Current weights sum each Security's multiplier-aware exposure by name,
-    including same-name holdings in different strategy sleeves.
+    including same-name holdings in different strategy sleeves. Prices of
+    securities outside the strategy's own universe, such as a sleeve's
+    holdings, are read from the data the strategy was set up with.
     Securities with no current position and no nonzero target weight are
     excluded, so missing prices for inactive securities do not block the check.
 
@@ -1867,7 +1869,12 @@ class PTE_Rebalance(Algo):
         positions = target.positions.loc[target.now]
         if positions is None:
             return True
-        prices = target.universe.loc[target.now, positions.index]
+        # Securities held in strategy sleeves, or only targeted, can be outside this
+        # strategy's own universe. Read them from the data it was set up with.
+        universe = target.universe
+        if not positions.index.union(self.target_weights.columns).isin(universe.columns).all():
+            universe = target._original_data.loc[: target.now]
+        prices = universe.loc[target.now, positions.index]
         if prices is None:
             return True
 
@@ -1900,7 +1907,7 @@ class PTE_Rebalance(Algo):
                 weights[c] -= target_weights[c]
 
         t0 = target.now - self.lag
-        prc = target.universe.loc[t0 - self.lookback : t0, cols]
+        prc = universe.loc[t0 - self.lookback : t0, cols]
         returns = bt.ffn.to_returns(prc)
 
         covar = _estimate_covariance(self, returns)
