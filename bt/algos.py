@@ -2935,6 +2935,7 @@ class UpdateRisk(Algo):
     ``additional_data`` argument on :class:`Backtest <bt.backtest.Backtest>` must
     have a "unit_risk" key. The value should be a dictionary, keyed
     by risk measure, of DataFrames with a column per security that is sensitive to that measure.
+    Naive dates are read in the time zone of tz-aware price data.
 
     Infinite unit risk for positions not treated as zero raises ValueError; exposure arithmetic overflow
     raises ValueError or FloatingPointError before current risk or history is changed. NaN risk
@@ -2970,11 +2971,9 @@ class UpdateRisk(Algo):
         if set_history:
             target.risks[self.measure] = np.nan
 
-    def _calculate_risk(self, target, depth, unit_risk_frame, risks):
+    def _calculate_risk(self, target, depth, unit_risk_frame, date, risks):
         if isinstance(target, bt.core.SecurityBase):
-            # Use target.root.now as non-traded securities may not have been updated yet
-            # and there is no need to update them here as we only use position
-            index = unit_risk_frame.index.get_loc(target.root.now)
+            index = unit_risk_frame.index.get_loc(date)
             unit_risk = _get_unit_risk(target.name, unit_risk_frame, index)
             if is_zero(target.position):
                 risk = 0.0
@@ -2985,7 +2984,7 @@ class UpdateRisk(Algo):
         else:
             risk = 0.0
             for child in target.children.values():
-                risk += self._calculate_risk(child, depth + 1, unit_risk_frame, risks)
+                risk += self._calculate_risk(child, depth + 1, unit_risk_frame, date, risks)
                 if not pd.isna(risk) and math.isinf(risk):
                     raise ValueError(f"Infinite risk for {target.name} in {self.measure}")
 
@@ -2996,10 +2995,14 @@ class UpdateRisk(Algo):
 
     def __call__(self, target):
         unit_risk_frame = target.get_data("unit_risk")[self.measure]
+        # Use target.root.now as non-traded securities may not have been updated yet
+        # and there is no need to update them here as we only use position
+        now = target.root.now
+        date = _table_date(unit_risk_frame, now)
         risks = []
         # Reject bad leaves and totals before initializing or publishing any risk state.
         with np.errstate(over="raise"):
-            self._calculate_risk(target, 0, unit_risk_frame, risks)
+            self._calculate_risk(target, 0, unit_risk_frame, now if date is None else date, risks)
 
         for node, depth, risk in risks:
             set_history = depth < self.history
@@ -3056,7 +3059,9 @@ class HedgeRisks(Algo):
     hedge transaction. NaN hedge notionals are also rejected before trading when
     ``throw_nan`` is True.
 
-    Make sure that the UpdateRisk algo has been called beforehand.
+    Make sure that the UpdateRisk algo has been called beforehand. As in
+    UpdateRisk, naive unit risk dates are read in the time zone of tz-aware
+    price data.
 
     Args:
         * measures (list): the names of the risk measures to hedge
@@ -3112,7 +3117,8 @@ class HedgeRisks(Algo):
             d = target.get_data("unit_risk").get(m)
             if d is None:
                 raise ValueError(f"unit_risk for {m} not present in temp on {target.name}")
-            i = d.index.get_loc(target.now)
+            date = _table_date(d, target.now)
+            i = d.index.get_loc(target.now if date is None else date)
             data.append((i, d))
 
         hedge_risk = np.array([[_get_unit_risk(s, d, i) for (i, d) in data] for s in securities])
