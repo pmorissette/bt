@@ -682,28 +682,28 @@ class Backtest:
     @property
     def turnover(self):
         """
-        Calculate the turnover for the backtest.
+        Calculate turnover as the lesser of buys and sells divided by NAV.
 
-        This function will calculate the turnover for the strategy. Turnover is
-        defined as the lesser of positive or negative outlays divided by NAV.
-        Fixed income strategies do not use capital, so their outlays are divided
-        by notional value instead, as for weights.
+        For fixed income strategies, divide traded notional by end-of-bar gross
+        notional. Use net traded quantity for quantity-notional securities
+        and cash outlays for market-value holdings. Exclude zero-notional
+        hedges and return NaN on dates with zero book notional.
         """
         s = self.strategy
-        outlays = s.outlays
+        if s.fixed_income:
+            nav = s.notional_values
+            nav = nav.where(nav != 0)
+            securities = (security for security in s.securities if not isinstance(security, (bt.core.HedgeSecurity, bt.core.CouponPayingHedgeSecurity)))
+            trades = bt.core._aggregate_security_history(securities, lambda security: bt.core._security_trades(security) if security.fixed_income else security.outlays)
+        else:
+            trades = s.outlays
+            nav = s.values
 
-        # seperate positive and negative outlays, sum them up, and keep min
-        outlaysp = outlays[outlays >= 0].fillna(value=0).sum(axis=1)
-        outlaysn = np.abs(outlays[outlays < 0].fillna(value=0).sum(axis=1))
-
-        # merge and keep minimum
-        min_outlay = pd.DataFrame({"pos": outlaysp, "neg": outlaysn}).min(axis=1)
-
-        # turnover is defined as min outlay / nav
-        nav = s.notional_values if s.fixed_income else s.values
-        mrg = pd.DataFrame({"outlay": min_outlay, "nav": nav})
-
-        return mrg["outlay"] / mrg["nav"]
+        bought = trades[trades >= 0].fillna(value=0).sum(axis=1)
+        sold = trades[trades < 0].fillna(value=0).sum(axis=1).abs()
+        min_trade = pd.DataFrame({"bought": bought, "sold": sold}).min(axis=1)
+        turnover = pd.DataFrame({"trade": min_trade, "nav": nav})
+        return turnover["trade"] / turnover["nav"]
 
 
 class Result(ffn.GroupStats):

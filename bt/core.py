@@ -5,6 +5,7 @@ Contains the core building blocks of the framework.
 import math
 from copy import deepcopy
 from inspect import getattr_static
+from operator import attrgetter
 from types import MemberDescriptorType
 
 import cython as cy
@@ -52,16 +53,16 @@ def _carry_observation(series, inow):
     return series.iloc[inow]
 
 
-def _aggregate_security_history(securities, field):
+def _aggregate_security_history(securities, get_history):
     """Collect owned histories and sum securities sharing a name."""
     # Copy the first history before later getters can change it. Building a
     # dict and using add avoids chained column writes under pandas Copy-on-Write.
     cols: dict[str, pd.Series] = {}
     for x in securities:
         if x.name in cols:
-            cols[x.name] = cols[x.name].add(getattr(x, field), fill_value=0)
+            cols[x.name] = cols[x.name].add(get_history(x), fill_value=0)
         else:
-            cols[x.name] = getattr(x, field).copy()
+            cols[x.name] = get_history(x).copy()
     return pd.DataFrame(cols)
 
 
@@ -625,7 +626,7 @@ class StrategyBase(Node):
         """
         if self.root.stale:
             self.root.update(self.root.now, None)
-        return _aggregate_security_history(self.securities, "outlays")
+        return _aggregate_security_history(self.securities, attrgetter("outlays"))
 
     @property
     def positions(self):
@@ -636,7 +637,7 @@ class StrategyBase(Node):
         if self.root.stale:
             self.root.update(self.root.now, None)
 
-        vals = _aggregate_security_history((x for x in self.members if isinstance(x, SecurityBase)), "positions")
+        vals = _aggregate_security_history((x for x in self.members if isinstance(x, SecurityBase)), attrgetter("positions"))
         self._positions = vals.fillna(0.0)
         return vals
 
@@ -1311,7 +1312,7 @@ class StrategyBase(Node):
         prc = pd.DataFrame({x.name: x.prices for x in self.securities}).unstack()
 
         # Keep position reads after all prices: history getters may refresh state.
-        positions = _aggregate_security_history(self.securities, "positions")
+        positions = _aggregate_security_history(self.securities, attrgetter("positions"))
         if len(positions.columns) == 0:
             securities = self._universe.columns
             if isinstance(securities, pd.CategoricalIndex):

@@ -834,13 +834,19 @@ def test_turnover():
 
 
 @pytest.mark.parametrize("initial_capital", [0.0, 1_000_000.0])
-def test_turnover_measures_fixed_income_strategies_on_notional(initial_capital):
+@pytest.mark.parametrize(
+    ("security_type", "quote"),
+    [(bt.Security, 100.0), (bt.FixedIncomeSecurity, 0.8), (bt.FixedIncomeSecurity, 1.2)],
+    ids=["market-value", "below-par", "above-par"],
+)
+def test_turnover_measures_fixed_income_strategies_on_notional(initial_capital, security_type, quote):
     dates = pd.date_range("2024-01-01", periods=3)
-    prices = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    prices = pd.DataFrame(quote, index=dates, columns=["a", "b"])
     weights = pd.DataFrame({"a": [1.0, 0.0], "b": [0.0, 1.0]}, index=dates[:2])
     strategy = bt.FixedIncomeStrategy(
         "fi",
         [bt.algos.WeighTarget("weights"), bt.algos.SetNotional("notional"), bt.algos.Rebalance()],
+        children=[security_type("a", multiplier=2), security_type("b", multiplier=2)],
     )
     backtest = bt.Backtest(
         strategy,
@@ -856,6 +862,33 @@ def test_turnover_measures_fixed_income_strategies_on_notional(initial_capital):
     # Capital is not used by a fixed income strategy: rotating its whole 2M book from a
     # to b is 100% turnover, whatever the initial capital.
     assert backtest.turnover.loc[dates].tolist() == pytest.approx([0.0, 1.0, 0.0])
+    assert pd.isna(backtest.turnover.iloc[0])
+
+
+@pytest.mark.parametrize("hedge_type", [bt.HedgeSecurity, bt.CouponPayingHedgeSecurity])
+def test_fixed_income_turnover_counts_only_traded_book_notional(hedge_type):
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"a": [1.0, 0.5, 0.5], "b": 1.0, "hedge": 1.0}, index=dates)
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:2])
+    fills = pd.DataFrame(
+        {"quantity": [10.0, 10.0, -20.0, 10.0, -20.0, 10.0], "price": None},
+        index=pd.MultiIndex.from_tuples(
+            [(dates[0], "a"), (dates[0], "b"), (dates[1], "b"), (dates[1], "hedge"), (dates[2], "a"), (dates[2], "b")],
+            names=["Date", "Security"],
+        ),
+    )
+    strategy = bt.FixedIncomeStrategy(
+        "fi",
+        [bt.algos.CorporateActions(pd.DataFrame(), splits), bt.algos.ReplayTransactions("fills")],
+        children=[bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b"), hedge_type("hedge")],
+    )
+    backtest = bt.Backtest(strategy, prices, progress_bar=False, additional_data={"fills": fills, "coupons": pd.DataFrame({"hedge": 0.0}, index=dates)})
+    backtest.run()
+
+    assert backtest.strategy.notional_values.loc[dates].tolist() == [20.0, 30.0, 0.0]
+    # On the split date the book only sells. Closing the long and short on the next date leaves zero book notional.
+    assert backtest.turnover.loc[dates[:2]].tolist() == [0.0, 0.0]
+    assert pd.isna(backtest.turnover.loc[dates[2]])
 
 
 @pytest.mark.parametrize(
