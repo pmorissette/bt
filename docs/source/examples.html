@@ -3837,6 +3837,46 @@ Nature of Liquidity in Financial Markets. <em>Physical Review X</em> 1(2),
 </ul>
 </section>
 </section>
+<section id="audit-an-entry-filter-under-a-position-cap">
+<h2>Audit an entry filter under a position cap<a class="headerlink" href="#audit-an-entry-filter-under-a-position-cap" title="Link to this heading">¶</a></h2>
+<p>The <a class="reference external" href="https://github.com/pmorissette/bt/blob/master/examples/entry_filter_audit.py">entry-filter audit script</a>
+runs two independent backtests on the same synthetic prices with one position
+slot each. Both use the same candidate order, one-share position size, exit
+bar, and commission. Only the filtered run rejects entries more than 5% above
+their reference signal price. For this toy example, a candidate is evaluated
+and filled at the same observed bar price; there is no claim about live execution.</p>
+<p>Run it from the repository root with bt installed:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>examples/entry_filter_audit.py
+</pre></div>
+</div>
+<p>The custom Algo records each candidate in <code class="docutils literal notranslate"><span class="pre">target.perm</span></code> before placing a trade.
+Join the two logs by candidate ID, then verify admitted entries by date and
+symbol against positive quantities in <code class="docutils literal notranslate"><span class="pre">result.get_transactions(name)</span></code>.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Candidate</p></th>
+<th class="head"><p>Baseline</p></th>
+<th class="head"><p>Filtered</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A at 10:00</p></td>
+<td><p>Admitted</p></td>
+<td><p>Filter rejected</p></td>
+</tr>
+<tr class="row-odd"><td><p>B at 10:01</p></td>
+<td><p>Slot full</p></td>
+<td><p>Admitted</p></td>
+</tr>
+</tbody>
+</table>
+<p>With a commission of 1 per fill, the baseline earns 3 on A and the filtered run
+earns 10 on B. Relative to the baseline, skipping A contributes −3 and taking B
+contributes +10, for a net difference of +7. Count each trade once; do not add
+these contributions to the already-computed portfolio difference. This simple
+cash-flow breakdown applies here because each trade closes, both sizes are
+fixed, and neither trade changes later position sizes.</p>
+</section>
 </section>
 <hr class="footnotes docutils" />
 <aside class="footnote-list brackets">
@@ -3878,6 +3918,7 @@ Environments.</em> arXiv:2603.29086. https://arxiv.org/abs/2603.29086</p>
 <li class="toctree-l2"><a class="reference internal" href="#predicted-tracking-error-rebalance-portfolio">Predicted Tracking Error Rebalance Portfolio</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#fixed-income-examples">Fixed Income Examples</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#nonlinear-cost-models-almgren-chriss-vs-default">Nonlinear Cost Models: Almgren-Chriss vs. Default</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#audit-an-entry-filter-under-a-position-cap">Audit an entry filter under a position cap</a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="overview.html">API overview</a></li>
