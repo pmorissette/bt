@@ -5795,6 +5795,48 @@ def test_update_risk():
     assert not hasattr(c2, "risks")
 
 
+@pytest.mark.parametrize(
+    ("price_tz", "risk_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-risk", "aware-risk"],
+)
+def test_update_risk_reads_naive_dates_in_backtest_timezone(price_tz, risk_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["a"])
+    unit_risk = pd.DataFrame({"a": [2.0, 3.0, 4.0]}, index=dates.tz_localize(risk_tz))
+    algo_stack = [algos.SelectAll(), algos.WeighEqually(), algos.Rebalance(), algos.UpdateRisk("DV01", history=1)]
+    strategy = bt.Strategy("s", algo_stack, children=["a"])
+    backtest = bt.Backtest(strategy, data, initial_capital=1000.0, additional_data={"unit_risk": {"DV01": unit_risk}}, progress_bar=False)
+    backtest.run()
+
+    # Ten units at a unit risk of 2, 3 and 4.
+    assert backtest.strategy.risks["DV01"].iloc[1:].tolist() == [20.0, 30.0, 40.0]
+
+
+def test_update_risk_rejects_ambiguous_naive_date():
+    dates = pd.date_range("2024-11-03 04:30", periods=3, freq="h", tz="UTC").tz_convert("America/New_York")
+    # The second and third bars both read 01:30 in New York.
+    unit_risk = pd.DataFrame({"a": [3.0]}, index=[dates[2].tz_localize(None)])
+    algo = algos.UpdateRisk("DV01")
+    s = bt.Strategy("s", children=[bt.Security("a")])
+    s.setup(pd.DataFrame({"a": 100.0}, index=dates), unit_risk={"DV01": unit_risk})
+    s.adjust(1000)
+    s.update(dates[1])
+    s.transact(2, "a")
+
+    with pytest.raises(Exception, match="(?i)ambiguous"):
+        algo(s)
+    assert not hasattr(s, "risk")
+
+    # An aware date identifies exactly which of the two bars to use.
+    unit_risk.index = dates[2:]
+    with pytest.raises(KeyError):
+        algo(s)
+    s.update(dates[2])
+    assert algo(s)
+    assert s.risk["DV01"] == 6.0
+
+
 @pytest.mark.parametrize("representation", ["float", "nullable", "duplicate-dates", "duplicate-measures"])
 def test_update_risk_preserves_history_assignment(representation):
     dates = pd.date_range("2020-01-01", periods=3, tz="US/Eastern")
@@ -6140,6 +6182,52 @@ def test_hedge_risk():
     assert c1.position == 100
     assert c2.position == -10
     assert c3.position == pytest.approx(-(100 * 2 - 10 * 5) / 10.0, 13)
+
+
+@pytest.mark.parametrize(
+    ("price_tz", "risk_tz"),
+    [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
+    ids=["naive", "naive-risk", "aware-risk"],
+)
+def test_hedge_risk_reads_naive_dates_in_backtest_timezone(price_tz, risk_tz):
+    dates = pd.date_range("2024-06-03", periods=3)
+    data = pd.DataFrame(100.0, index=dates.tz_localize(price_tz), columns=["hedge"])
+    unit_risk = pd.DataFrame({"hedge": [1.0, 2.0, 4.0]}, index=dates.tz_localize(risk_tz))
+    strategy = bt.Strategy("strategy", children=["hedge"])
+    strategy.setup(data, unit_risk={"DV01": unit_risk})
+    strategy.adjust(1000.0)
+    strategy.update(data.index[1])
+    strategy.risk = {"DV01": 30.0}
+    strategy.temp["selected"] = ["hedge"]
+
+    # The second date's unit risk of 2 takes 15 hedge units to offset 30.
+    assert algos.HedgeRisks(["DV01"])(strategy)
+    assert strategy["hedge"].position == -15.0
+
+
+def test_hedge_risk_rejects_ambiguous_naive_date():
+    dates = pd.date_range("2024-11-03 04:30", periods=3, freq="h", tz="UTC").tz_convert("America/New_York")
+    # The second and third bars both read 01:30 in New York.
+    unit_risk = pd.DataFrame({"hedge": [2.0]}, index=[dates[2].tz_localize(None)])
+    algo = algos.HedgeRisks(["DV01"])
+    strategy = bt.Strategy("strategy", children=[bt.Security("hedge")])
+    strategy.setup(pd.DataFrame({"hedge": 100.0}, index=dates), unit_risk={"DV01": unit_risk})
+    strategy.adjust(1000.0)
+    strategy.update(dates[1])
+    strategy.risk = {"DV01": 30.0}
+    strategy.temp["selected"] = ["hedge"]
+
+    with pytest.raises(Exception, match="(?i)ambiguous"):
+        algo(strategy)
+    assert strategy["hedge"].position == 0.0
+
+    # An aware date identifies exactly which of the two bars to use.
+    unit_risk.index = dates[2:]
+    with pytest.raises(KeyError):
+        algo(strategy)
+    strategy.update(dates[2])
+    assert algo(strategy)
+    assert strategy["hedge"].position == -15.0
 
 
 @pytest.mark.parametrize("missing_measure", ["Risk1", "Risk2"])
