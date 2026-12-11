@@ -320,10 +320,44 @@ class Backtest:
             raise ValueError("`volatility` columns must match `data` columns.")
 
         # Validate the complete market-data domain before any trading can begin.
+        nonreal_input = None
         for name, frame in (("volume", volume), ("volatility", volatility)):
+            for position, dtype in enumerate(frame.dtypes):
+                if nonreal_input is not None:
+                    break
+                stored = None
+                if isinstance(dtype, pd.SparseDtype):
+                    array = frame.iloc[:, position].array
+                    stored = array.sp_values
+                    fill = array.fill_value
+                    # Older pandas can use a complex fill with a real stored dtype.
+                    if len(stored) < len(array) and isinstance(fill, (complex, np.complexfloating)) and fill.imag != 0:
+                        nonreal_input = name
+                        break
+                    dtype = dtype.subtype
+                elif isinstance(dtype, pd.CategoricalDtype):
+                    dtype = dtype.categories.dtype
+
+                is_complex = pd.api.types.is_complex_dtype(dtype)
+                if not is_complex and not pd.api.types.is_object_dtype(dtype):
+                    continue
+                if stored is None:
+                    stored = frame.iloc[:, position].to_numpy()
+                if is_complex:
+                    has_imaginary = np.iscomplex(stored).any()
+                else:
+                    # Float conversion can also discard the imaginary part of
+                    # NumPy complex scalars stored in an object column.
+                    has_imaginary = any(isinstance(value, np.complexfloating) and value.imag != 0 for value in stored)
+                if has_imaginary:
+                    nonreal_input = name
+                    break
             values = frame.to_numpy(dtype=float, na_value=np.nan)
             if not np.isfinite(values).all() or (values < 0.0).any():
                 raise ValueError(f"`{name}` must contain only finite, non-negative values.")
+        # Preserve the native conversion and domain errors for inputs already rejected.
+        if nonreal_input is not None:
+            raise ValueError(f"`{nonreal_input}` must contain only real values.")
 
     @staticmethod
     def _prepend_missing_row(data):
