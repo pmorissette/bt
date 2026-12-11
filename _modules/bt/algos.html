@@ -3567,6 +3567,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    ``additional_data`` argument on :class:`Backtest &lt;bt.backtest.Backtest&gt;` must</span>
 <span class="sd">    have a "unit_risk" key. The value should be a dictionary, keyed</span>
 <span class="sd">    by risk measure, of DataFrames with a column per security that is sensitive to that measure.</span>
+<span class="sd">    Naive dates are read in the time zone of tz-aware price data.</span>
 
 <span class="sd">    Infinite unit risk for positions not treated as zero raises ValueError; exposure arithmetic overflow</span>
 <span class="sd">    raises ValueError or FloatingPointError before current risk or history is changed. NaN risk</span>
@@ -3602,11 +3603,9 @@ window.runMermaid = runMermaid;</script>
         <span class="k">if</span> <span class="n">set_history</span><span class="p">:</span>
             <span class="n">target</span><span class="o">.</span><span class="n">risks</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">measure</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_calculate_risk</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">depth</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">risks</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_calculate_risk</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">depth</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">date</span><span class="p">,</span> <span class="n">risks</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">bt</span><span class="o">.</span><span class="n">core</span><span class="o">.</span><span class="n">SecurityBase</span><span class="p">):</span>
-            <span class="c1"># Use target.root.now as non-traded securities may not have been updated yet</span>
-            <span class="c1"># and there is no need to update them here as we only use position</span>
-            <span class="n">index</span> <span class="o">=</span> <span class="n">unit_risk_frame</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">get_loc</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+            <span class="n">index</span> <span class="o">=</span> <span class="n">unit_risk_frame</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">get_loc</span><span class="p">(</span><span class="n">date</span><span class="p">)</span>
             <span class="n">unit_risk</span> <span class="o">=</span> <span class="n">_get_unit_risk</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">index</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">position</span><span class="p">):</span>
                 <span class="n">risk</span> <span class="o">=</span> <span class="mf">0.0</span>
@@ -3617,7 +3616,7 @@ window.runMermaid = runMermaid;</script>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">risk</span> <span class="o">=</span> <span class="mf">0.0</span>
             <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-                <span class="n">risk</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calculate_risk</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">depth</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">risks</span><span class="p">)</span>
+                <span class="n">risk</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calculate_risk</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">depth</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">date</span><span class="p">,</span> <span class="n">risks</span><span class="p">)</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">risk</span><span class="p">)</span> <span class="ow">and</span> <span class="n">math</span><span class="o">.</span><span class="n">isinf</span><span class="p">(</span><span class="n">risk</span><span class="p">):</span>
                     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Infinite risk for </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">measure</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
@@ -3628,10 +3627,14 @@ window.runMermaid = runMermaid;</script>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="n">unit_risk_frame</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="s2">"unit_risk"</span><span class="p">)[</span><span class="bp">self</span><span class="o">.</span><span class="n">measure</span><span class="p">]</span>
+        <span class="c1"># Use target.root.now as non-traded securities may not have been updated yet</span>
+        <span class="c1"># and there is no need to update them here as we only use position</span>
+        <span class="n">now</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">now</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">now</span><span class="p">)</span>
         <span class="n">risks</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="c1"># Reject bad leaves and totals before initializing or publishing any risk state.</span>
         <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_calculate_risk</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">risks</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_calculate_risk</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">unit_risk_frame</span><span class="p">,</span> <span class="n">now</span> <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">date</span><span class="p">,</span> <span class="n">risks</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">node</span><span class="p">,</span> <span class="n">depth</span><span class="p">,</span> <span class="n">risk</span> <span class="ow">in</span> <span class="n">risks</span><span class="p">:</span>
             <span class="n">set_history</span> <span class="o">=</span> <span class="n">depth</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">history</span>
@@ -3694,7 +3697,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    hedge transaction. NaN hedge notionals are also rejected before trading when</span>
 <span class="sd">    ``throw_nan`` is True.</span>
 
-<span class="sd">    Make sure that the UpdateRisk algo has been called beforehand.</span>
+<span class="sd">    Make sure that the UpdateRisk algo has been called beforehand. As in</span>
+<span class="sd">    UpdateRisk, naive unit risk dates are read in the time zone of tz-aware</span>
+<span class="sd">    price data.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * measures (list): the names of the risk measures to hedge</span>
@@ -3750,7 +3755,8 @@ window.runMermaid = runMermaid;</script>
             <span class="n">d</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="s2">"unit_risk"</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">d</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unit_risk for </span><span class="si">{</span><span class="n">m</span><span class="si">}</span><span class="s2"> not present in temp on </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">i</span> <span class="o">=</span> <span class="n">d</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">get_loc</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+            <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+            <span class="n">i</span> <span class="o">=</span> <span class="n">d</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">get_loc</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">date</span><span class="p">)</span>
             <span class="n">data</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">i</span><span class="p">,</span> <span class="n">d</span><span class="p">))</span>
 
         <span class="n">hedge_risk</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="n">_get_unit_risk</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">d</span><span class="p">)</span> <span class="ow">in</span> <span class="n">data</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">securities</span><span class="p">])</span>
