@@ -244,7 +244,8 @@ limits are relative to that base, as in Rebalance; run SetNotional first.</p>
 or Series of per-security limits, or a table with dates as rows and securities as
 columns. A string looks up the table by name in additional_data.
 A zero limit keeps the current position through a normal rebalance;
-missing securities have no limit. A missing date skips the rebalance.</p>
+missing securities have no limit. A missing date skips the rebalance.
+Naive dates are read in the time zone of tz-aware price data.</p>
 </dd>
 </dl>
 <dl class="simple">
@@ -362,7 +363,8 @@ excluded, so missing prices for inactive securities do not block the check.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>PTE_volatility_cap</strong> (<em>*</em>) – annualized volatility to target</p></li>
-<li><p><strong>target_weights</strong> (<em>*</em>) – dataframe of weights that needs to have the same index as the price dataframe</p></li>
+<li><p><strong>target_weights</strong> (<em>*</em>) – dataframe of weights that needs to have the same index as the price dataframe.
+Naive dates are read in the time zone of tz-aware price data.</p></li>
 <li><p><strong>lookback</strong> (<em>*</em>) – lookback period for estimating volatility</p></li>
 <li><p><strong>lag</strong> (<em>*</em>) – amount of time to wait to calculate the covariance</p></li>
 <li><p><strong>covar_method</strong> (<em>*</em>) – method of calculating volatility</p></li>
@@ -568,10 +570,16 @@ appropriate for the given date, and sets it back on temp[‘selected’]</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>on_the_run</strong> (<em>*</em>) – Name of a Data frame with
-- columns set to “on the run” ticker names
-- index set to the timeline for the backtest
-- values are the actual security name to use for the given date</p></li>
+<li><p><strong>on_the_run</strong> (<em>*</em>) – <dl class="simple">
+<dt>Name of a Data frame with</dt><dd><ul>
+<li><p>columns set to “on the run” ticker names</p></li>
+<li><p>index set to the timeline for the backtest</p></li>
+<li><p>values are the actual security name to use for the given date</p></li>
+</ul>
+</dd>
+</dl>
+<p>Naive dates are read in the time zone of tz-aware price data.</p>
+</p></li>
 <li><p><strong>include_no_data</strong> (<em>*</em>) – Include securities that do not have data?</p></li>
 <li><p><strong>include_negative</strong> (<em>*</em>) – Include securities that have negative
 or zero prices?</p></li>
@@ -1216,7 +1224,8 @@ supplied signal as-is and cannot detect or correct restated values.</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>signal</strong> (<em>*</em>) – Boolean DataFrame containing selection logic.
 If a string is passed, frame is accessed using target.get_data
-This is the preferred way of using the algo.</p></li>
+This is the preferred way of using the algo. Naive dates are read
+in the time zone of tz-aware price data.</p></li>
 <li><p><strong>include_no_data</strong> (<em>*</em>) – Include securities that do not have data?</p></li>
 <li><p><strong>include_negative</strong> (<em>*</em>) – Include securities that have negative
 or zero prices?</p></li>
@@ -1240,7 +1249,8 @@ or zero prices?</p></li>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>notional_value</strong> (<em>*</em>) – Name of a pd.Series object containing the
-target notional values of the strategy over time.</p>
+target notional values of the strategy over time. Naive dates are
+read in the time zone of tz-aware price data.</p>
 </dd>
 </dl>
 <dl class="simple">
@@ -1261,7 +1271,8 @@ target notional values of the strategy over time.</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>stat</strong> (<em>*</em>) – A dataframe of the same dimension as target.universe
 If a string is passed, frame is accessed using target.get_data
-This is the preferred way of using the algo.</p></li>
+This is the preferred way of using the algo. Naive dates are read
+in the time zone of tz-aware price data.</p></li>
 <li><p><strong>lag</strong> (<em>*</em>) – Lag interval. The stat used today is the one calculated
 at today - lag</p></li>
 </ul>
@@ -1730,7 +1741,8 @@ target weights are set.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>weights</strong> (<em>*</em>) – DataFrame containing the target weights
 If a string is passed, frame is accessed using target.get_data
-This is the preferred way of using the algo.</p>
+This is the preferred way of using the algo. Naive dates are read
+in the time zone of tz-aware price data.</p>
 </dd>
 </dl>
 <dl class="simple">

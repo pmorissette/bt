@@ -490,6 +490,22 @@ window.runMermaid = runMermaid;</script>
     <span class="k">return</span> <span class="n">dates</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_table_date</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">now</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return the row label of a date-indexed table for backtest date now, or None if absent.</span>
+
+<span class="sd">    Naive table dates are read in the time zone of tz-aware backtest dates.</span>
+<span class="sd">    """</span>
+    <span class="n">date</span> <span class="o">=</span> <span class="n">now</span>
+    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">now</span><span class="p">,</span> <span class="s2">"tzinfo"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">table</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DatetimeIndex</span><span class="p">)</span> <span class="ow">and</span> <span class="n">table</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">tz</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">now</span><span class="p">)</span><span class="o">.</span><span class="n">tz_localize</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">date</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">table</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">now</span><span class="p">:</span>
+        <span class="c1"># Reject a naive date that could match either of two bars.</span>
+        <span class="n">_localize_like</span><span class="p">(</span><span class="n">date</span><span class="p">,</span> <span class="n">now</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">date</span>
+
+
 <div class="viewcode-block" id="PrintDate">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.PrintDate">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">PrintDate</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
@@ -1347,7 +1363,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Args:</span>
 <span class="sd">        * signal (str|DataFrame): Boolean DataFrame containing selection logic.</span>
 <span class="sd">          If a string is passed, frame is accessed using target.get_data</span>
-<span class="sd">          This is the preferred way of using the algo.</span>
+<span class="sd">          This is the preferred way of using the algo. Naive dates are read</span>
+<span class="sd">          in the time zone of tz-aware price data.</span>
 <span class="sd">        * include_no_data (bool): Include securities that do not have data?</span>
 <span class="sd">        * include_negative (bool): Include securities that have negative</span>
 <span class="sd">          or zero prices?</span>
@@ -1376,8 +1393,9 @@ window.runMermaid = runMermaid;</script>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">signal</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">signal_name</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="ow">in</span> <span class="n">signal</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">sig</span> <span class="o">=</span> <span class="n">signal</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">signal</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">sig</span> <span class="o">=</span> <span class="n">signal</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
             <span class="c1"># get tickers where True</span>
             <span class="c1"># selected = sig.index[sig]</span>
             <span class="n">selected</span> <span class="o">=</span> <span class="n">sig</span><span class="p">[</span><span class="n">sig</span> <span class="o">==</span> <span class="kc">True</span><span class="p">]</span><span class="o">.</span><span class="n">index</span>
@@ -1497,6 +1515,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            - columns set to "on the run" ticker names</span>
 <span class="sd">            - index set to the timeline for the backtest</span>
 <span class="sd">            - values are the actual security name to use for the given date</span>
+
+<span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
 <span class="sd">        * include_no_data (bool): Include securities that do not have data?</span>
 <span class="sd">        * include_negative (bool): Include securities that have negative</span>
 <span class="sd">          or zero prices?</span>
@@ -1522,7 +1542,8 @@ window.runMermaid = runMermaid;</script>
         <span class="n">aliases</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">selected</span> <span class="k">if</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">aliases</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
-        <span class="n">resolved</span> <span class="o">=</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">aliases</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">on_the_run</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="n">resolved</span> <span class="o">=</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">date</span><span class="p">,</span> <span class="n">aliases</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
         <span class="n">prices</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
         <span class="n">resolved</span> <span class="o">=</span> <span class="n">_select_by_price</span><span class="p">(</span><span class="n">prices</span><span class="p">,</span> <span class="n">resolved</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_no_data</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_negative</span><span class="p">)</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span> <span class="o">=</span> <span class="n">resolved</span> <span class="o">+</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">selected</span> <span class="k">if</span> <span class="n">s</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
@@ -1539,7 +1560,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Args:</span>
 <span class="sd">        * stat (str|DataFrame): A dataframe of the same dimension as target.universe</span>
 <span class="sd">          If a string is passed, frame is accessed using target.get_data</span>
-<span class="sd">          This is the preferred way of using the algo.</span>
+<span class="sd">          This is the preferred way of using the algo. Naive dates are read</span>
+<span class="sd">          in the time zone of tz-aware price data.</span>
 <span class="sd">        * lag (DateOffset): Lag interval. The stat used today is the one calculated</span>
 <span class="sd">          at today - lag</span>
 <span class="sd">    Sets:</span>
@@ -1563,10 +1585,11 @@ window.runMermaid = runMermaid;</script>
             <span class="n">stat</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stat_name</span><span class="p">)</span>
 
         <span class="n">t0</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lag</span>
-        <span class="k">if</span> <span class="n">t0</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">stat</span><span class="p">,</span> <span class="n">t0</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">False</span>
 
-        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"stat"</span><span class="p">]</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span><span class="p">]</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"stat"</span><span class="p">]</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
@@ -1795,7 +1818,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Args:</span>
 <span class="sd">        * weights (str|DataFrame): DataFrame containing the target weights</span>
 <span class="sd">          If a string is passed, frame is accessed using target.get_data</span>
-<span class="sd">          This is the preferred way of using the algo.</span>
+<span class="sd">          This is the preferred way of using the algo. Naive dates are read</span>
+<span class="sd">          in the time zone of tz-aware price data.</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
@@ -1818,8 +1842,9 @@ window.runMermaid = runMermaid;</script>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">weights</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">weights_name</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="ow">in</span> <span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">w</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">w</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
 
             <span class="c1"># Promote the contiguous exact-integer range for fractional modifiers.</span>
             <span class="c1"># Python-int bounds avoid rounding uint64 comparisons in NumPy.</span>
@@ -2151,6 +2176,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">          columns. A string looks up the table by name in additional_data.</span>
 <span class="sd">          A zero limit keeps the current position through a normal rebalance;</span>
 <span class="sd">          missing securities have no limit. A missing date skips the rebalance.</span>
+<span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
@@ -2170,9 +2196,10 @@ window.runMermaid = runMermaid;</script>
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="n">limit</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">limit</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">):</span>
-            <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">limit</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
+            <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">limit</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">return</span> <span class="kc">False</span>
-            <span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
+            <span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
 
         <span class="n">tw</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span>
         <span class="n">all_keys</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">tw</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
@@ -2386,7 +2413,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * PTE_volatility_cap: annualized volatility to target</span>
-<span class="sd">        * target_weights: dataframe of weights that needs to have the same index as the price dataframe</span>
+<span class="sd">        * target_weights: dataframe of weights that needs to have the same index as the price dataframe.</span>
+<span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
 <span class="sd">        * lookback (DateOffset): lookback period for estimating volatility</span>
 <span class="sd">        * lag (DateOffset): amount of time to wait to calculate the covariance</span>
 <span class="sd">        * covar_method: method of calculating volatility</span>
@@ -2435,7 +2463,8 @@ window.runMermaid = runMermaid;</script>
             <span class="n">current_values</span><span class="p">[</span><span class="n">security</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">current_values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">security</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">value</span>
         <span class="n">current_weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">current_values</span><span class="p">)</span> <span class="o">/</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span>
 
-        <span class="n">target_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="p">:]</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">target_weights</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="n">target_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">date</span><span class="p">,</span> <span class="p">:]</span>
         <span class="n">target_weights</span> <span class="o">=</span> <span class="n">target_weights</span><span class="p">[</span><span class="n">target_weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
 
         <span class="n">cols</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">current_weights</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">copy</span><span class="p">())</span>
@@ -2620,18 +2649,6 @@ window.runMermaid = runMermaid;</script>
 
         <span class="k">return</span> <span class="kc">True</span>
 
-    <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_action_date</span><span class="p">(</span><span class="n">actions</span><span class="p">,</span> <span class="n">now</span><span class="p">):</span>
-        <span class="n">date</span> <span class="o">=</span> <span class="n">now</span>
-        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">now</span><span class="p">,</span> <span class="s2">"tzinfo"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">actions</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DatetimeIndex</span><span class="p">)</span> <span class="ow">and</span> <span class="n">actions</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">tz</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">date</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">now</span><span class="p">)</span><span class="o">.</span><span class="n">tz_localize</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">date</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">actions</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">now</span><span class="p">:</span>
-            <span class="c1"># Reject a naive date that could match either of two bars.</span>
-            <span class="n">_localize_like</span><span class="p">(</span><span class="n">date</span><span class="p">,</span> <span class="n">now</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">date</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_row</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">actions</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">date</span><span class="p">):</span>
         <span class="n">row</span> <span class="o">=</span> <span class="n">actions</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
         <span class="n">blocks</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">actions</span><span class="o">.</span><span class="n">_mgr</span><span class="p">,</span> <span class="s2">"blocks"</span><span class="p">,</span> <span class="p">())</span> <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="k">else</span> <span class="p">()</span>
@@ -2645,7 +2662,7 @@ window.runMermaid = runMermaid;</script>
     <span class="k">def</span><span class="w"> </span><span class="nf">_split_ratios</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="c1"># The target's split ratios other than 1.0 on its current date.</span>
         <span class="n">ratios</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="n">date</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_action_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">splits</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">splits</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">split_row</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_row</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">splits</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">date</span><span class="p">)</span>
             <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
@@ -2658,7 +2675,7 @@ window.runMermaid = runMermaid;</script>
         <span class="k">return</span> <span class="n">ratios</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_dividend_row</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">date</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_action_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span>
         <span class="n">dividend_row</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_row</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">date</span><span class="p">)</span>
@@ -2749,7 +2766,8 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * notional_value (str): Name of a pd.Series object containing the</span>
-<span class="sd">          target notional values of the strategy over time.</span>
+<span class="sd">          target notional values of the strategy over time. Naive dates are</span>
+<span class="sd">          read in the time zone of tz-aware price data.</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * notional_value</span>
@@ -2762,8 +2780,9 @@ window.runMermaid = runMermaid;</script>
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="n">notional_value</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">notional_value</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="ow">in</span> <span class="n">notional_value</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"notional_value"</span><span class="p">]</span> <span class="o">=</span> <span class="n">notional_value</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">notional_value</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"notional_value"</span><span class="p">]</span> <span class="o">=</span> <span class="n">notional_value</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
 
             <span class="k">return</span> <span class="kc">True</span>
         <span class="k">else</span><span class="p">:</span>
