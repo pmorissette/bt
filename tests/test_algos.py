@@ -2528,6 +2528,22 @@ def test_weigh_target_preserves_precision_and_row_metadata(dtype, values, expect
     pd.testing.assert_frame_equal(targets, original)
 
 
+def test_target_vol_reads_replacement_weights_during_scaling():
+    dates = pd.date_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 110.0, 121.0], "b": [100.0, 110.0, 110.0, 121.0]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+
+    class ReplacingWeights(dict):
+        def __setitem__(self, key, value):
+            strategy.temp["weights"] = {key: value, "b": 0.75}
+
+    strategy.temp["weights"] = ReplacingWeights(a=0.5, b=0.5)
+    assert algos.TargetVol(0.1, lookback=pd.DateOffset(days=3))(strategy)
+    assert strategy.temp["weights"]["b"] == pytest.approx(0.75 * 0.1 / np.sqrt(0.84))
+
+
 @pytest.mark.parametrize("dtype", ["bool", "boolean"])
 @pytest.mark.parametrize("named", [False, True], ids=["direct", "named"])
 @pytest.mark.parametrize(

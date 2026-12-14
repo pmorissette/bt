@@ -1824,7 +1824,7 @@ class TargetVol(Algo):
 
         for k in selected:
             if k in target_volatility:
-                target.temp["weights"][k] = current_weights[k] * target_volatility[k] / vol
+                target.temp["weights"][k] = target.temp["weights"][k] * target_volatility[k] / vol
 
         return True
 
