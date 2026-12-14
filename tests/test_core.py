@@ -643,6 +643,61 @@ def test_numpy_outlay_preserves_price_and_spread_precision(custom_price, sign):
     assert float(full_outlay) == pytest.approx(expected_outlay + float(fee), rel=tolerance)
 
 
+@pytest.mark.parametrize(
+    ("quote", "multiplier", "mark", "expected_price"),
+    [
+        pytest.param(np.float16(300), np.float16(300), 250, 90_000, id="product-overflow"),
+        pytest.param(np.float16(0), 100_000.0, 1, 0, id="zero-quote"),
+        pytest.param(100_000.0, np.float16(0), 1, 0, id="zero-multiplier"),
+    ],
+)
+def test_narrow_custom_fill_passes_finite_commission_price(quote, multiplier, mark, expected_price):
+    dates = pd.date_range("2020-01-01", periods=2)
+    prices = pd.DataFrame({"asset": float(mark)}, index=dates)
+    calls = []
+
+    class Trade(bt.Algo):
+        def __call__(self, target):
+            target["asset"].transact(2, price=quote)
+            return True
+
+    def commission(quantity, price):
+        calls.append((quantity, price))
+        return abs(quantity) * float(price) / 1_000
+
+    strategy = bt.Strategy("strategy", [bt.algos.RunOnce(), Trade()], children=[bt.Security("asset", multiplier=multiplier)])
+    backtest = bt.Backtest(strategy, prices, commissions=commission, additional_data={"bidoffer": prices * 0})
+    with np.errstate(over="raise", invalid="raise"):
+        backtest.run()
+
+    fee = 2 * expected_price / 1_000
+    marked_value = 2 * mark * float(multiplier)
+    cash = 1_000_000 - 2 * expected_price - fee
+    assert calls == [(2, expected_price)]
+    assert backtest.strategy["asset"].position == 2
+    assert backtest.strategy.fees.sum() == fee
+    assert backtest.strategy.bidoffers_paid.sum() == 2 * expected_price - marked_value
+    assert backtest.strategy.capital == cash
+    assert backtest.strategy.value == cash + marked_value
+
+
+def test_narrow_custom_fill_with_numpy_integer_multiplier():
+    quote = np.float32(2e38)
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s", children=[bt.Security("a", multiplier=np.int8(2))])
+    strategy.setup(pd.DataFrame({"a": 1.0}, index=dates))
+    strategy.update(dates[0])
+    strategy.set_commissions(lambda quantity, price: price / 1_000)
+
+    with np.errstate(over="raise", invalid="raise"):
+        full_outlay, outlay, fee, _ = strategy["a"].outlay(1.0, p=quote)
+
+    expected_price = float(quote) * 2
+    assert outlay == pytest.approx(expected_price)
+    assert fee == pytest.approx(expected_price / 1_000)
+    assert full_outlay == pytest.approx(expected_price + expected_price / 1_000)
+
+
 def test_strategybase_tree_adjust():
     c1 = SecurityBase("c1")
     c2 = SecurityBase("c2")
