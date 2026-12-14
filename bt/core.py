@@ -44,6 +44,24 @@ def _promote_narrow_float(value):
     return value
 
 
+def _custom_fill_commission_price(price, multiplier):
+    narrow = (np.float16, np.float32)
+    ordinary = (int, float, *narrow)
+    price_type, multiplier_type = type(price), type(multiplier)
+    if (price_type in narrow and multiplier_type in ordinary) or (multiplier_type in narrow and price_type in ordinary):
+        # Narrowing can overflow an operand before multiplication, even for a zero product.
+        try:
+            wide_price = float(price) * float(multiplier)
+        except OverflowError:
+            pass
+        else:
+            if math.isfinite(wide_price):
+                with np.errstate(over="ignore", invalid="ignore"):
+                    native_price = price * multiplier
+                return native_price if math.isfinite(native_price) else wide_price
+    return price * multiplier
+
+
 def _carry_observation(series, inow):
     """Use faster scalar indexing while retaining custom iloc and invalid-index behavior."""
     # Keep integer subclasses' comparison hooks on the native iloc path.
@@ -2071,7 +2089,7 @@ class SecurityBase(Node):
             bidoffer = abs(q) * 0.5 * _promote_narrow_float(self._bidoffer) * _promote_narrow_float(self.multiplier)
         else:
             # price override provided: custom transaction
-            fee = self.commission(q, p * self.multiplier)
+            fee = self.commission(q, _custom_fill_commission_price(p, self.multiplier))
             q = _promote_narrow_float(q)
             bidoffer = q * (_promote_narrow_float(p) - _promote_narrow_float(self._price)) * _promote_narrow_float(self.multiplier)
 
