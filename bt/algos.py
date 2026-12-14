@@ -1629,6 +1629,8 @@ class LimitDeltas(Algo):
 
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
+        boolean_targets = type(tw) is pd.Series and tw.dtype in (bool, pd.BooleanDtype())
+        output_weights = tw
 
         # Use the same investable-slice coordinates as RebalanceOverTime.
         scale = 1.0
@@ -1648,16 +1650,19 @@ class LimitDeltas(Algo):
                 cur = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
             delta = tgt - cur
 
-            # check if we need to limit
             if self.global_limit:
-                if abs(delta) > limit:
-                    tw[k] = cur + (limit * np.sign(delta))
+                lmt = limit
+            elif k in limit:
+                lmt = limit[k]
             else:
-                # make sure we have a limit defined in case of limit dict
-                if k in limit:
-                    lmt = limit[k]
-                    if abs(delta) > lmt:
-                        tw[k] = cur + (lmt * np.sign(delta))
+                continue
+
+            if abs(delta) > lmt:
+                if boolean_targets:
+                    output_weights = tw.astype(float)
+                    target.temp["weights"] = output_weights
+                    boolean_targets = False
+                output_weights[k] = cur + (lmt * np.sign(delta))
 
         return True
 
@@ -1813,6 +1818,9 @@ class TargetVol(Algo):
             if any(value != 0 for value in applicable_target_volatilities):
                 raise ValueError("Cannot target a non-zero volatility from a zero-volatility portfolio")
             return True
+
+        if type(current_weights) is pd.Series and current_weights.dtype in (bool, pd.BooleanDtype()):
+            target.temp["weights"] = current_weights.astype(float)
 
         for k in selected:
             if k in target_volatility:
