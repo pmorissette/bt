@@ -1601,7 +1601,8 @@ class LimitDeltas(Algo):
           or Series of per-security limits, or a table with dates as rows and securities as
           columns. A string looks up the table by name in additional_data.
           A zero limit keeps the current position through a normal rebalance;
-          missing securities have no limit. A missing date skips the rebalance.
+          missing securities and missing numeric entries in a Series or table
+          have no limit. A missing date skips the rebalance.
           Naive dates are read in the time zone of tz-aware price data.
 
     Sets:
@@ -1654,6 +1655,8 @@ class LimitDeltas(Algo):
                 lmt = limit
             elif k in limit:
                 lmt = limit[k]
+                if lmt is pd.NA:
+                    continue
             else:
                 continue
 
