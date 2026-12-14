@@ -44,11 +44,13 @@ def _promote_narrow_float(value):
     return value
 
 
+_CUSTOM_FILL_SCALAR_TYPES = (int, float, np.float16, np.float32, *(np.dtype(code).type for code in np.typecodes["AllInteger"]))
+
+
 def _custom_fill_commission_price(price, multiplier):
     narrow = (np.float16, np.float32)
-    ordinary = (int, float, *narrow)
     price_type, multiplier_type = type(price), type(multiplier)
-    if (price_type in narrow and multiplier_type in ordinary) or (multiplier_type in narrow and price_type in ordinary):
+    if (price_type in narrow and multiplier_type in _CUSTOM_FILL_SCALAR_TYPES) or (multiplier_type in narrow and price_type in _CUSTOM_FILL_SCALAR_TYPES):
         # Narrowing can overflow an operand before multiplication, even for a zero product.
         try:
             wide_price = float(price) * float(multiplier)
