@@ -2528,6 +2528,37 @@ def test_weigh_target_preserves_precision_and_row_metadata(dtype, values, expect
     pd.testing.assert_frame_equal(targets, original)
 
 
+@pytest.mark.parametrize("dtype", ["bool", "boolean"])
+@pytest.mark.parametrize("named", [False, True], ids=["direct", "named"])
+@pytest.mark.parametrize(
+    ("modifier", "fraction"),
+    [
+        pytest.param(algos.LimitDeltas(0.25), 0.25, id="delta"),
+        # Returns of 0.1, 0 and 0.1 have sample variance 1/300.
+        pytest.param(algos.TargetVol(0.1, lookback=pd.DateOffset(days=3)), 0.1 / np.sqrt(0.84), id="volatility"),
+    ],
+)
+def test_fractional_modifiers_accept_boolean_targets(dtype, named, modifier, fraction):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 110.0, 121.0, 133.1], "b": 100.0}, index=dates)
+    targets = pd.DataFrame({"a": [True], "b": [False]}, index=dates[3:4], dtype=dtype)
+    original = targets.copy(deep=True)
+    strategy = bt.Strategy("s", [algos.WeighTarget("targets" if named else targets), modifier, algos.Rebalance()])
+    backtest = bt.Backtest(
+        strategy,
+        prices,
+        initial_capital=1000.0,
+        integer_positions=False,
+        additional_data={"targets": targets} if named else None,
+    )
+    backtest.run()
+
+    assert backtest.strategy["a"].position == pytest.approx(1000.0 * fraction / 121.0)
+    assert backtest.strategy.capital == pytest.approx(1000.0 * (1 - fraction))
+    assert backtest.strategy.value == pytest.approx(1000.0 * (1 + 0.1 * fraction))
+    pd.testing.assert_frame_equal(targets, original)
+
+
 @pytest.mark.parametrize(
     ("price_tz", "weights_tz"),
     [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
