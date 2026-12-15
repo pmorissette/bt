@@ -5020,7 +5020,8 @@ def test_close_positions_after_date_does_not_close_twice_during_commission():
     assert strategy.capital == strategy.value == 1000.0
 
 
-def test_close_positions_after_date_preserves_nested_close_after_rejection():
+@pytest.mark.parametrize("replace_closed", [False, True])
+def test_close_positions_after_date_preserves_nested_close_after_rejection(replace_closed):
     dates = pd.date_range("2026-01-01", periods=2)
     data = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
     cutoffs = pd.DataFrame({"date": dates[1]}, index=["a", "b"])
@@ -5039,6 +5040,8 @@ def test_close_positions_after_date_preserves_nested_close_after_rejection():
         quantities.append(quantity)
         if len(quantities) == 1:
             close(strategy)
+            if replace_closed:
+                strategy.perm["closed"] = strategy.perm["closed"].copy()
             raise error
         return 0.0
 

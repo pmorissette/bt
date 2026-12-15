@@ -2666,6 +2666,7 @@ class ClosePositionsAfterDates(Algo):
 
         # Close position
         for sec_name in is_closed[is_closed].index:
+            closed = target.perm["closed"]
             if sec_name in closed:
                 continue
             # Exclude this security before close can re-enter through a commission callback.
@@ -2678,8 +2679,9 @@ class ClosePositionsAfterDates(Algo):
                     target.close(sec_name, update=False)
                 except Exception:
                     if security.position == position:
-                        closed.discard(sec_name)
+                        target.perm["closed"].discard(sec_name)
                     raise
+                target.perm["closed"].add(sec_name)
 
         # Now update
         target.root.update(target.now)
