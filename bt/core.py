@@ -703,8 +703,11 @@ class StrategyBase(Node):
             # if we have strat children, we will need to create their columns
             # in the new universe
             if self._has_strat_children:
+                # Keep a bound setter so compiled setup retains the owned frame
+                # during pandas' chained-assignment check.
+                set_quote = funiverse.__setitem__
                 for c in self._strat_children:
-                    funiverse[c] = np.nan
+                    set_quote(c, np.nan)
 
             # must create to avoid pandas warning
             funiverse = pd.DataFrame(funiverse)

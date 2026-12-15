@@ -1883,6 +1883,30 @@ def test_cash_only_backtest_has_an_empty_transaction_report():
     assert backtest.strategy.value == 1000
 
 
+@pytest.mark.filterwarnings("error:A value is (being|trying to be) set on a copy of a DataFrame or Series through chained assignment")
+def test_nested_backtest_sets_up_child_quotes_without_chained_assignment():
+    dates = pd.date_range("2026-01-01", periods=2)
+    prices = pd.DataFrame({"a": [100.0, 110.0], "b": [50.0, 60.0], "direct": [25.0, 30.0]}, index=dates)
+    original = prices.copy(deep=True)
+
+    def sleeve(name, ticker):
+        return bt.Strategy(name, [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()], children=[ticker])
+
+    stack = [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()]
+    root = bt.Strategy("root", stack, children=[sleeve("left", "a"), "direct", sleeve("right", "b")])
+    backtest = bt.Backtest(root, prices, initial_capital=1200.0, progress_bar=False)
+    backtest.run()
+
+    root = backtest.strategy
+    assert list(root.universe.columns) == ["direct", "left", "right"]
+    assert root["left"]["a"].position == 4.0
+    assert root["right"]["b"].position == 8.0
+    assert root["direct"].position == 16.0
+    assert root.capital == 0.0
+    assert root.value == 1400.0
+    pd.testing.assert_frame_equal(prices, original)
+
+
 def test_nested_strategy_backtest_handles_initial_paper_trade_value():
     names = ["foo", "bar", "rf"]
     dates = pd.date_range("2017-01-01", "2017-12-31", freq=pd.tseries.offsets.BDay())
