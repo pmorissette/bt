@@ -246,7 +246,8 @@ limits are relative to that base, as in Rebalance; run SetNotional first.</p>
 or Series of per-security limits, or a table with dates as rows and securities as
 columns. A string looks up the table by name in additional_data.
 A zero limit keeps the current position through a normal rebalance;
-missing securities have no limit. A missing date skips the rebalance.
+missing securities and missing numeric entries in a Series or table
+have no limit. A missing date skips the rebalance.
 Naive dates are read in the time zone of tz-aware price data.</p>
 </dd>
 </dl>
@@ -370,7 +371,10 @@ calculating tracking error.</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>PTE_volatility_cap</strong> (<em>*</em>) – annualized volatility to target</p></li>
 <li><p><strong>target_weights</strong> (<em>*</em>) – dataframe of weights that needs to have the same index as the price dataframe.
-Naive dates are read in the time zone of tz-aware price data.</p></li>
+Naive dates are read in the time zone of tz-aware price data.
+When sharing this table with <code class="docutils literal notranslate"><span class="pre">WeighTarget</span></code>, use an explicit numeric
+zero for a security whose intended exposure is zero. Missing values
+can produce different rebalance decisions depending on the table’s dtype.</p></li>
 <li><p><strong>lookback</strong> (<em>*</em>) – lookback period for estimating volatility</p></li>
 <li><p><strong>lag</strong> (<em>*</em>) – amount of time to wait to calculate the covariance</p></li>
 <li><p><strong>covar_method</strong> (<em>*</em>) – method of calculating volatility</p></li>
@@ -2008,9 +2012,11 @@ percentage of the whole portfolio over time</p>
 <dl class="py property">
 <dt class="sig sig-object py" id="bt.backtest.Backtest.turnover">
 <em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">turnover</span></span><a class="headerlink" href="#bt.backtest.Backtest.turnover" title="Link to this definition">¶</a></dt>
-<dd><p>Calculate the turnover for the backtest.</p>
-<p>This function will calculate the turnover for the strategy. Turnover is
-defined as the lesser of positive or negative outlays divided by NAV</p>
+<dd><p>Calculate turnover as the lesser of buys and sells divided by NAV.</p>
+<p>For fixed income strategies, divide traded notional by end-of-bar gross
+notional. Use net traded quantity for quantity-notional securities
+and cash outlays for market-value holdings. Exclude zero-notional
+hedges and return NaN on dates with zero book notional.</p>
 </dd></dl>
 
 <dl class="py property">

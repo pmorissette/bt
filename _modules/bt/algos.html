@@ -2176,7 +2176,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">          or Series of per-security limits, or a table with dates as rows and securities as</span>
 <span class="sd">          columns. A string looks up the table by name in additional_data.</span>
 <span class="sd">          A zero limit keeps the current position through a normal rebalance;</span>
-<span class="sd">          missing securities have no limit. A missing date skips the rebalance.</span>
+<span class="sd">          missing securities and missing numeric entries in a Series or table</span>
+<span class="sd">          have no limit. A missing date skips the rebalance.</span>
 <span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
 
 <span class="sd">    Sets:</span>
@@ -2229,6 +2230,8 @@ window.runMermaid = runMermaid;</script>
                 <span class="n">lmt</span> <span class="o">=</span> <span class="n">limit</span>
             <span class="k">elif</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">limit</span><span class="p">:</span>
                 <span class="n">lmt</span> <span class="o">=</span> <span class="n">limit</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+                <span class="k">if</span> <span class="n">lmt</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">NA</span><span class="p">:</span>
+                    <span class="k">continue</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">continue</span>
 
@@ -2430,6 +2433,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        * PTE_volatility_cap: annualized volatility to target</span>
 <span class="sd">        * target_weights: dataframe of weights that needs to have the same index as the price dataframe.</span>
 <span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
+<span class="sd">          When sharing this table with ``WeighTarget``, use an explicit numeric</span>
+<span class="sd">          zero for a security whose intended exposure is zero. Missing values</span>
+<span class="sd">          can produce different rebalance decisions depending on the table's dtype.</span>
 <span class="sd">        * lookback (DateOffset): lookback period for estimating volatility</span>
 <span class="sd">        * lag (DateOffset): amount of time to wait to calculate the covariance</span>
 <span class="sd">        * covar_method: method of calculating volatility</span>
