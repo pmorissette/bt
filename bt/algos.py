@@ -1849,6 +1849,9 @@ class PTE_Rebalance(Algo):
         * PTE_volatility_cap: annualized volatility to target
         * target_weights: dataframe of weights that needs to have the same index as the price dataframe.
           Naive dates are read in the time zone of tz-aware price data.
+          When sharing this table with ``WeighTarget``, use an explicit numeric
+          zero for a security whose intended exposure is zero. Missing values
+          can produce different rebalance decisions depending on the table's dtype.
         * lookback (DateOffset): lookback period for estimating volatility
         * lag (DateOffset): amount of time to wait to calculate the covariance
         * covar_method: method of calculating volatility
