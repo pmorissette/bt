@@ -2655,22 +2655,31 @@ class ClosePositionsAfterDates(Algo):
     def __call__(self, target):
         if "closed" not in target.perm:
             target.perm["closed"] = set()
+        closed = target.perm["closed"]
         close_dates = target.get_data(self.close_dates)["date"]
         # Find securities that are candidate for closing
-        sec_names = [
-            sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in close_dates.index and sec_name not in target.perm["closed"]
-        ]
-        sec_names += [sec_name for sec_name in _untraded_securities(target, close_dates.index) if sec_name not in target.perm["closed"]]
+        sec_names = [sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in close_dates.index and sec_name not in closed]
+        sec_names += [sec_name for sec_name in _untraded_securities(target, close_dates.index) if sec_name not in closed]
 
         # Check whether closed
         is_closed = _localize_dates_like(close_dates.loc[sec_names], target.now) <= target.now
 
         # Close position
         for sec_name in is_closed[is_closed].index:
+            if sec_name in closed:
+                continue
+            # Exclude this security before close can re-enter through a commission callback.
+            closed.add(sec_name)
             # A security that has not been traded yet has no position to close.
             if sec_name in target.children:
-                target.close(sec_name, update=False)
-            target.perm["closed"].add(sec_name)
+                security = target.children[sec_name]
+                position = security.position
+                try:
+                    target.close(sec_name, update=False)
+                except Exception:
+                    if security.position == position:
+                        closed.discard(sec_name)
+                    raise
 
         # Now update
         target.root.update(target.now)

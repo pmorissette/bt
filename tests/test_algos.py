@@ -4991,6 +4991,70 @@ def test_close_positions_after_date():
     assert s.perm["closed"] == set(["c1", "c2"])
 
 
+def test_close_positions_after_date_does_not_close_twice_during_commission():
+    dates = pd.date_range("2026-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 100.0, 110.0], "b": [100.0, 100.0, 120.0]}, index=dates)
+    cutoffs = pd.DataFrame({"date": dates[1]}, index=["a", "b"])
+    strategy = bt.Strategy("s", children=["a", "b"])
+    close = algos.ClosePositionsAfterDates("cutoffs")
+    strategy.setup(data, cutoffs=cutoffs)
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(2.0, "a")
+    strategy.transact(1.0, "b")
+    strategy.update(dates[1])
+    quantities = []
+
+    def commission(quantity, price):
+        quantities.append(quantity)
+        if len(quantities) == 1:
+            close(strategy)
+        return 0.0
+
+    strategy.set_commissions(commission)
+    close(strategy)
+    strategy.update(dates[2])
+    assert quantities == [-2.0, -1.0]
+    assert strategy["a"].position == strategy["b"].position == 0.0
+    assert strategy.perm["closed"] == {"a", "b"}
+    assert strategy.capital == strategy.value == 1000.0
+
+
+def test_close_positions_after_date_preserves_nested_close_after_rejection():
+    dates = pd.date_range("2026-01-01", periods=2)
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    cutoffs = pd.DataFrame({"date": dates[1]}, index=["a", "b"])
+    strategy = bt.FixedIncomeStrategy("s", children=["a", "b"])
+    close = algos.ClosePositionsAfterDates("cutoffs")
+    strategy.setup(data, cutoffs=cutoffs)
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(2.0, "a")
+    strategy.transact(1.0, "b")
+    strategy.update(dates[1])
+    error = ValueError("first close rejected")
+    quantities = []
+
+    def commission(quantity, price):
+        quantities.append(quantity)
+        if len(quantities) == 1:
+            close(strategy)
+            raise error
+        return 0.0
+
+    strategy.set_commissions(commission)
+    with pytest.raises(ValueError) as raised:
+        close(strategy)
+    assert raised.value is error
+    assert quantities == [-2.0, -1.0]
+    assert strategy["a"].position == 2.0
+    assert strategy["b"].position == 0.0
+    assert strategy.perm["closed"] == {"b"}
+    strategy.temp["selected"] = ["a", "b"]
+    algos.SelectActive()(strategy)
+    assert strategy.temp["selected"] == ["a"]
+
+
 def test_roll_positions_after_date():
     c1 = bt.Security("c1")
     c2 = bt.Security("c2")
