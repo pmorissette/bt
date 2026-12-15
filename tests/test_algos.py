@@ -3569,6 +3569,24 @@ def test_limit_deltas_series_limit():
     assert w["c2"] == pytest.approx(-0.5)
 
 
+@pytest.mark.parametrize("route", ["table", "named", "series"])
+def test_limit_deltas_treats_nullable_missing_limit_as_unbounded(route):
+    dates = pd.date_range("2026-01-01", periods=3)
+    prices = pd.DataFrame({"A": [100.0, 100.0, 110.0], "B": 100.0, "C": 100.0}, index=dates)
+    weights = pd.DataFrame({"A": 0.5, "B": 0.3, "C": 0.2}, index=dates[1:2])
+    limits = pd.DataFrame({"A": pd.NA, "B": 0.2, "C": 0.0}, index=dates[1:2], dtype="Float64")
+    limit = {"table": limits, "named": "limits", "series": limits.iloc[0]}[route]
+    strategy = bt.Strategy("nullable limits", [algos.WeighTarget(weights), algos.LimitDeltas(limit), algos.Rebalance()])
+    test = bt.Backtest(strategy, prices, initial_capital=1000, integer_positions=False, additional_data={"limits": limits})
+    test.run()
+
+    positions = test.strategy.positions.reindex(columns=prices.columns, fill_value=0.0)
+    # Unbounded A gets $500, capped B gets $200, and zero keeps C flat.
+    np.testing.assert_allclose(positions.loc[dates[1]], [5.0, 2.0, 0.0])
+    assert test.strategy.cash.loc[dates[1]] == pytest.approx(300.0)
+    assert test.strategy.values.loc[dates[-1]] == pytest.approx(1050.0)
+
+
 def test_limit_deltas():
     s = bt.Strategy("s")
     dts = pd.date_range("2010-01-01", periods=3)
