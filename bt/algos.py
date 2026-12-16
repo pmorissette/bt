@@ -3554,6 +3554,18 @@ class TaxLiabilities(Algo):
                 last_position, last_paid = last_seen.get(security, (0.0, 0.0))
             quantities = positions.diff()
             quantities.iloc[0] = positions.iloc[0] - last_position
+            if (
+                len(quantities) <= 2
+                and type(security) is bt.Security
+                and not security._bidoffer_set
+                and type(positions) is type(prices) is pd.Series
+                and positions.dtype == prices.dtype == quantities.dtype == np.dtype("float64")
+                and type(positions.index) is type(prices.index) is pd.DatetimeIndex
+                and positions.index.equals(prices.index)
+                and not quantities.to_numpy(copy=False).any()
+            ):
+                seen[security] = (positions.iloc[-1], 0.0)
+                continue
             changes = pd.DataFrame({"quantity": quantities, "price": prices})
             changes = changes[changes["quantity"].notna() & changes["quantity"].ne(0)]
             paid = security.bidoffers_paid if security._bidoffer_set else None

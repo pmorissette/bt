@@ -142,6 +142,25 @@ def test_equity_backtest(benchmark, prices):
 
 
 @pytest.mark.benchmark(group="backtest")
+def test_daily_tax_liabilities_backtest(benchmark):
+    dates = pd.bdate_range("2020-01-02", periods=252)
+    prices = pd.DataFrame(100.0, index=dates, columns=[f"asset_{i}" for i in range(10)])
+
+    def run():
+        tax = bt.algos.run_always(bt.algos.TaxLiabilities(0.4, 0.2))
+        stack = [bt.algos.RunMonthly(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance(), tax]
+        strategy = bt.Strategy("daily-tax", stack)
+        backtest = bt.Backtest(strategy, prices, integer_positions=False, progress_bar=False)
+        return bt.run(backtest)
+
+    strategy = benchmark(run).backtests["daily-tax"].strategy
+    ledger = strategy.perm["tax_liabilities"]
+    pd.testing.assert_index_equal(ledger.index, dates.rename("Date"))
+    np.testing.assert_allclose(strategy.values.loc[dates], 1_000_000.0)
+    assert (ledger["tax"] == 0.0).all()
+
+
+@pytest.mark.benchmark(group="backtest")
 def test_close_dead_backtest(benchmark):
     # A wide, constant-price universe exercises lookups with an independent holdings oracle.
     data = pd.DataFrame(100.0, index=pd.bdate_range("2010-01-01", periods=252), columns=[f"asset_{i}" for i in range(500)])
