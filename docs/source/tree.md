@@ -101,6 +101,18 @@ While this seems like a trivial example, it enables algos to create sub-strategi
 on-the-fly (based on market conditions/triggers) and register them to the target.
 Each of these sub-strategies will have its own algos and performance measurement.
 
+When an Algo attaches a strategy during a running backtest, initialize it from
+the parent, then update the root to the current date before allocating capital
+or trading. This refreshes the new strategy's prices and accounts for any earlier
+trades on the same bar.
+
+```python
+# Inside an Algo, target is the running parent strategy.
+child = bt.Strategy("child", children=["spy"], parent=target)
+child.setup_from_parent()
+target.root.update(target.now)
+```
+
 ## Types
 
 The base class for nodes in the tree is {py:class}`Node <bt.core.Node>`, and these
