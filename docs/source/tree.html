@@ -118,6 +118,16 @@ needed at construction time of the parent:</p>
 <p>While this seems like a trivial example, it enables algos to create sub-strategies
 on-the-fly (based on market conditions/triggers) and register them to the target.
 Each of these sub-strategies will have its own algos and performance measurement.</p>
+<p>When an Algo attaches a strategy during a running backtest, initialize it from
+the parent, then update the root to the current date before allocating capital
+or trading. This refreshes the new strategy’s prices and accounts for any earlier
+trades on the same bar.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Inside an Algo, target is the running parent strategy.</span>
+<span class="n">child</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span><span class="s2">"child"</span><span class="p">,</span> <span class="n">children</span><span class="o">=</span><span class="p">[</span><span class="s2">"spy"</span><span class="p">],</span> <span class="n">parent</span><span class="o">=</span><span class="n">target</span><span class="p">)</span>
+<span class="n">child</span><span class="o">.</span><span class="n">setup_from_parent</span><span class="p">()</span>
+<span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+</pre></div>
+</div>
 </section>
 <section id="types">
 <h2>Types<a class="headerlink" href="#types" title="Link to this heading">¶</a></h2>
