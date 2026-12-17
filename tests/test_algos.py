@@ -7607,6 +7607,27 @@ def test_tax_liabilities_taxes_trades_made_after_it_ran(spread):
     assert liabilities["tax"].sum() == pytest.approx(gain * 0.4)
 
 
+def test_tax_liabilities_records_tiny_trade_made_after_an_empty_bar():
+    dates = pd.date_range("2026-01-01", periods=4)
+    price = 2.0**30 + 1.0
+    strategy = _tax_strategy(pd.Series([1.0, price, price, price], index=dates))
+    strategy.use_integer_positions(False)
+    tax = _tax_algo()
+
+    _trade(strategy, dates[0], 1.0)
+    tax(strategy)
+    strategy.update(dates[1])
+    tax(strategy)
+    _trade(strategy, dates[1], -(2.0**-30))
+    for date in dates[2:]:
+        strategy.update(date)
+        tax(strategy)
+
+    # The tiny sale still realizes exactly one dollar at the new price.
+    np.testing.assert_array_equal(tax.liabilities["short_term_gain"], [0.0, 0.0, 1.0, 0.0])
+    np.testing.assert_allclose(tax.liabilities["tax"], [0.0, 0.0, 0.4, 0.0], atol=0)
+
+
 def test_tax_liabilities_fully_invested_payable_resets_each_rebalance():
     # Rebalance reinvests all proceeds, so the tax drives cash negative. That balance is a tax
     # payable: the next Rebalance sizes to target.value (which includes it) and pays it off,
