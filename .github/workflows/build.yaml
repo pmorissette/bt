@@ -140,7 +140,7 @@ jobs:
         if: runner.os == 'Linux'
 
       - name: Test source distribution
-        uses: actions-ext/python/test-sdist@d8fa97566b70553350d6745e8b0a62db2e3c9cae
+        uses: actions-ext/python/test-sdist@fb98dab1f2c7df3a66fa52c2bdf5525ec28b2c4e
         with:
           module: bt
         if: matrix.platform == 'ubuntu-latest'
