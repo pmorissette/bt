@@ -134,7 +134,7 @@ jobs:
         if: matrix.platform == 'windows-latest'
 
       - name: Test wheel
-        uses: actions-ext/python/test-wheel@d8fa97566b70553350d6745e8b0a62db2e3c9cae
+        uses: actions-ext/python/test-wheel@fb98dab1f2c7df3a66fa52c2bdf5525ec28b2c4e
         with:
           module: bt
         if: runner.os == 'Linux'
