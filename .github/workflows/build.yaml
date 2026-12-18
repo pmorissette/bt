@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions-ext/python/setup@d8fa97566b70553350d6745e8b0a62db2e3c9cae
+        uses: actions-ext/python/setup@fb98dab1f2c7df3a66fa52c2bdf5525ec28b2c4e
         with:
           version: ${{ matrix.python.version }}
 
