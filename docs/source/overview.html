@@ -1080,7 +1080,8 @@ top or bottom N based on sort_descending parameter.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>n</strong> (<em>*</em>) – select top n items.</p></li>
+<li><p><strong>n</strong> (<em>*</em>) – select top n items. A value below 1 is the fraction of the
+ranked items to select, rounded down to a whole number of items.</p></li>
 <li><p><strong>sort_descending</strong> (<em>*</em>) – Should the stat be sorted in descending order
 before selecting the first n items?</p></li>
 <li><p><strong>all_or_none</strong> (<em>*</em>) – If true, only populates temp[‘selected’] if we
