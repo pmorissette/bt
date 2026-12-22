@@ -3458,6 +3458,25 @@ def test_backtest_cost_model_cost_scales_with_qty_via_volume():
     assert thin.strategy.fees.sum() > 5 * base.strategy.fees.sum()
 
 
+def test_fractional_backtest_with_commissions_rounded_to_cents():
+    # An order that lands on a jump of the rounded fee used to end the backtest
+    # with a RuntimeError, usually within a few hundred orders.
+    returns = np.random.default_rng(1).normal(0.0003, 0.01, (300, 4))
+    prices = pd.DataFrame(100 * np.exp(returns.cumsum(axis=0)), index=pd.bdate_range("2020-01-01", periods=300), columns=list("abcd")).round(2)
+
+    def backtest(name, commissions):
+        strategy = bt.Strategy(name, [bt.algos.RunDaily(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])
+        return bt.Backtest(strategy, prices, commissions=commissions, integer_positions=False, progress_bar=False)
+
+    exact = backtest("exact", lambda q, p: abs(q) * p * 0.003)
+    rounded = backtest("rounded", lambda q, p: round(abs(q) * p * 0.003, 2))
+    bt.run(exact, rounded)
+
+    assert rounded.strategy.value == pytest.approx(exact.strategy.value, rel=1e-6)
+    # Rebalancing still uses up the capital, apart from the cents left over at a jump.
+    assert rounded.strategy.data["cash"].iloc[1:].abs().max() < 0.05
+
+
 def test_result_accepts_numpy_integer_backtest_index():
     data = pd.DataFrame(index=pd.date_range("2020-01-01", periods=5), columns=["a", "b"], data=100.0)
     first = bt.Strategy("first", [bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()])

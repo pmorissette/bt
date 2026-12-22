@@ -1783,6 +1783,10 @@ class SecurityBase(Node):
             opposite direction. An affordable trade may still exist. The
             quantity search is not retried.
 
+            Fractional quantities use up the whole amount, unless the commission
+            jumps there, for example because it is rounded to cents. The outlay
+            then stays below amount by less than the jump.
+
         """
 
         # will need to update if this has been idle for a while...
@@ -1872,17 +1876,16 @@ class SecurityBase(Node):
             # rounding logic below, and a wider tolerance could accept an outlay an ulp
             # above amount there.
             rtol = TOL if self.integer_positions else ALLOCATE_RTOL
-            # Whole-share quantities already tried: the furthest one that fits in
-            # amount and the nearest one that does not. A commission that jumps at a
-            # size threshold can send the search back and forth across the jump, and
-            # these two bound the answer when it does.
+            # Quantities already tried: the furthest one that fits in amount and the
+            # nearest one that does not. A commission that jumps, at a size threshold
+            # or because it is rounded, can send the search back and forth across the
+            # jump, and these two bound the answer when it does.
             fits = None
             too_much = None
-            if self.integer_positions:
-                if full_outlay <= amount:
-                    fits = q
-                else:
-                    too_much = q
+            if full_outlay <= amount:
+                fits = q
+            else:
+                too_much = q
             while q != 0:
                 # At small prices several shares can fit inside isclose's tolerance.
                 # For a partial close, use an exact match or the next-share test below.
@@ -1916,7 +1919,9 @@ class SecurityBase(Node):
                         full_outlay = full_outlay_of_1_more
 
                 # if not integer positions then we should keep going until
-                # full_outlay == amount or is close enough
+                # full_outlay == amount or is close enough. No quantity gets there
+                # if the commission jumps past amount; the last one before the jump
+                # is the answer then.
 
                 i = i + 1
                 if i > 1e4:
@@ -1929,48 +1934,55 @@ class SecurityBase(Node):
                         "a short sale can raise."
                     )
 
-                if self.integer_positions:
-                    narrowed = False
-                    if full_outlay <= amount:
-                        if fits is None or (q - fits) * step > 0:
-                            fits = q
-                            narrowed = True
-                    elif too_much is None or (too_much - q) * step > 0:
-                        too_much = q
+                narrowed = False
+                if full_outlay <= amount:
+                    if fits is None or (q - fits) * step > 0:
+                        fits = q
                         narrowed = True
+                elif too_much is None or (too_much - q) * step > 0:
+                    too_much = q
+                    narrowed = True
 
-                    # Stalled: the same quantity again, a result further from amount
-                    # than the last one, or a step that told us nothing new.
-                    stalled = last_q == q or np.abs(full_outlay - amount) > np.abs(last_amount_short)
-                    stalled = stalled or (not narrowed and fits is not None and too_much is not None)
-                    if stalled and fits is None and too_much is not None:
-                        # Nothing tried so far fits. Step away from the jump, twice as
-                        # far each time, until a quantity does. A purchase stops at no
-                        # shares; a sale may go as far as it needs to raise amount.
-                        reach = 1
-                        while fits is None and reach <= ALLOCATE_MAX_REACH:
-                            trial = too_much - step * reach
-                            if amount > 0 and trial * step <= 0:
-                                trial = 0
-                            trial_outlay = 0.0 if trial == 0 else self.outlay(trial)[0]
-                            if trial_outlay <= amount:
-                                fits = trial
-                            else:
-                                too_much = trial
-                                reach *= 2
-                    if stalled and fits is not None and too_much is not None:
-                        # Halve the gap until the two are neighbours: the answer is the
-                        # quantity that fits while one more share does not.
-                        while (too_much - fits) * step > 1:
+                # Stalled: the same quantity again, a result further from amount
+                # than the last one, or a step that told us nothing new. A fractional
+                # step outside the two bounds is fine as long as it gets closer.
+                stalled = last_q == q or np.abs(full_outlay - amount) > np.abs(last_amount_short)
+                if not stalled and not narrowed and fits is not None and too_much is not None:
+                    stalled = self.integer_positions or np.abs(full_outlay - amount) == np.abs(last_amount_short)
+                if stalled and fits is None and too_much is not None:
+                    # Nothing tried so far fits. Step away from the jump, twice as
+                    # far each time, until a quantity does. A purchase stops at no
+                    # shares; a sale may go as far as it needs to raise amount.
+                    reach = 1
+                    while fits is None and reach <= ALLOCATE_MAX_REACH:
+                        trial = too_much - step * reach
+                        if amount > 0 and trial * step <= 0:
+                            trial = 0
+                        trial_outlay = 0.0 if trial == 0 else self.outlay(trial)[0]
+                        if trial_outlay <= amount:
+                            fits = trial
+                        else:
+                            too_much = trial
+                            reach *= 2
+                if stalled and fits is not None and too_much is not None:
+                    # Halve the gap until the two are neighbours: the answer is the
+                    # quantity that fits while one more share does not. Fractional
+                    # quantities are neighbours if there is no float between them.
+                    while (too_much - fits) * step > (1 if self.integer_positions else 0):
+                        if self.integer_positions:
                             trial = fits + step * (((too_much - fits) * step) // 2)
-                            if float(trial) == float(fits) or float(trial) == float(too_much):
-                                raise RuntimeError("Whole-share allocation search cannot narrow further at floating-point precision")
-                            if self.outlay(trial)[0] <= amount:
-                                fits = trial
-                            else:
-                                too_much = trial
-                        q = fits
-                        break
+                        else:
+                            trial = fits + (too_much - fits) / 2
+                        if float(trial) == float(fits) or float(trial) == float(too_much):
+                            if not self.integer_positions:
+                                break
+                            raise RuntimeError("Whole-share allocation search cannot narrow further at floating-point precision")
+                        if self.outlay(trial)[0] <= amount:
+                            fits = trial
+                        else:
+                            too_much = trial
+                    q = fits
+                    break
 
                 if self.integer_positions and last_q == q:
                     raise RuntimeError(
