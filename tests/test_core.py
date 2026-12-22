@@ -3795,6 +3795,47 @@ def test_integer_positions_commission_search_rejects_unrepresentable_midpoint():
     assert s.capital == 1e9
 
 
+@pytest.mark.parametrize("price", [1.0, -1.0])
+def test_fractional_positions_buy_below_a_commission_step(price):
+    s, c = _security_with_stepped_commissions(price=price, capital=1000, position=0, big_fee=5.0)
+    s.use_integer_positions(False)
+
+    # Just under 100 shares cost 100 + 1 and 100 shares cost 100 + 5, so no
+    # quantity costs 103. The search used to alternate between 98 and 102 shares
+    # until it gave up as a "potentially infinite loop".
+    c.allocate(103)
+
+    assert c.position == price * np.nextafter(100, 0)
+    assert s.capital == pytest.approx(1000 - 101)
+
+
+def test_fractional_positions_sell_past_a_commission_step():
+    s, c = _security_with_stepped_commissions(price=1.0, capital=1000, position=500, big_fee=50.0)
+    s.use_integer_positions(False)
+
+    # Fewer than 100 shares raise less than 99 and 100 shares raise 100 - 50.
+    # The fewest that raise 99.5 is 149.5, for 149.5 - 50. The search used to stop
+    # at 100.5 shares with a "commission fn is not smooth" RuntimeError.
+    c.allocate(-99.5)
+
+    assert c.position == pytest.approx(350.5)
+    assert s.capital == pytest.approx(1000 + 99.5)
+
+
+def test_fractional_positions_commission_rounded_to_cents():
+    s, c = _security_with_stepped_commissions(price=40.0, capital=10000, position=0, big_fee=5.0)
+    s.use_integer_positions(False)
+    s.set_commissions(lambda q, p: round(abs(q) * p * 0.003, 2))
+
+    # The fee goes from 3.00 to 3.01 for an order of 1001.6666..., which takes the
+    # outlay from 1004.6666... to 1004.6766... and past 1004.67.
+    c.allocate(1004.67)
+
+    assert c.position == pytest.approx(3.005 / 0.003 / 40)
+    assert s.capital == pytest.approx(10000 - 3.005 / 0.003 - 3)
+    assert c.outlay(np.nextafter(c.position, np.inf))[0] > 1004.67
+
+
 def test_commission_fn_gets_signed_and_trial_quantities():
     c = SecurityBase("c")
     s = StrategyBase("s", [c])
