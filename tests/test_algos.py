@@ -4296,6 +4296,122 @@ def test_TargetVol_native_series_reaches_rebalance(target):
     assert backtest.strategy.value == pytest.approx(1000.0)
 
 
+@pytest.mark.parametrize("dtype", [float, bool])
+def test_TargetVol_zero_weight_with_short_history_reaches_rebalance(dtype):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100., 110., 99., 99., 108.9], "b": [np.nan, np.nan, 5., 5., 5.]}, index=dates)
+    weights = pd.DataFrame([[0, 1], [1, 0]], index=dates[2:4], columns=["a", "b"], dtype=dtype)
+    scale = algos.TargetVol(0.1, annualization_factor=1)
+
+    def scale_after_entry(target):
+        if target.now == dates[3]:
+            return scale(target)
+        return True
+
+    strategy = bt.Strategy("s", [algos.WeighTarget(weights), scale_after_entry, algos.Rebalance()])
+    backtest = bt.Backtest(strategy, prices, initial_capital=990, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    # The first allocation holds 198 units of b. On the next date b has only
+    # one return, but a's three returns (+.1, -.1, 0) have sample volatility .1.
+    assert backtest.positions.loc[dates[2], "b"] == pytest.approx(198)
+    assert backtest.positions.loc[dates[3], "b"] == 0
+    assert backtest.positions.loc[dates[3], "a"] == pytest.approx(10)
+    assert backtest.strategy.capital == pytest.approx(0, abs=1e-9)
+    assert backtest.strategy.value == pytest.approx(1089)
+
+
+@pytest.mark.parametrize(
+    "weights, target, method, error",
+    [
+        ({"c": 0.6, "b": 0., "a": 0.4}, 0.05, "standard", None),
+        ({"c": 0.6, "b": 0., "a": 0.4}, {"a": 0.05}, "standard", None),
+        ({"c": 0.6, "b": 0.01, "a": 0.4}, 0.05, "standard", "non-finite portfolio volatility"),
+        ({"c": 0., "b": 0., "a": 0.}, 0.05, "standard", "non-finite portfolio volatility"),
+        ({"c": 0.6, "b": 0., "a": 0.4}, {"a": 0.05, "b": np.inf}, "standard", "non-finite target volatility"),
+        ({"c": 0.6, "b": 0., "a": 0.4}, 0.05, "ledoit-wolf", "0 sample"),
+    ],
+)
+def test_TargetVol_zero_weight_covariance_boundary(weights, target, method, error):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100., 110., 99., 99., 150.], "b": [np.nan, np.nan, np.nan, 5., 50.], "c": [100., 100., 110., 99., 40.]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+    owned = weights.copy()
+    strategy.temp["weights"] = owned
+    algo = algos.TargetVol(target, annualization_factor=1, covar_method=method, lag=pd.DateOffset(days=1))
+
+    if error:
+        # Shrinkage still requires complete observations, so b leaves no usable row.
+        with pytest.raises(ValueError, match=error):
+            algo(strategy)
+        assert owned == weights
+    else:
+        # The lag excludes the last bar. Active returns are .04, .02, -.06, with sample variance .0028.
+        volatility = np.sqrt(0.0028)
+        assert algo(strategy)
+        assert owned["a"] == pytest.approx(0.4 * 0.05 / volatility)
+        assert owned["c"] == pytest.approx(0.6 if isinstance(target, dict) else 0.6 * 0.05 / volatility)
+        assert owned["b"] == 0.
+        assert list(owned) == list(weights)
+    assert strategy.temp["weights"] is owned
+
+
+def test_TargetVol_respects_native_covariance_columns():
+    dates = pd.date_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0], "b": [100.0, 120.0, 96.0, 96.0]}, index=dates)
+    prices["b"] = prices["b"].astype(object)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+    weights = {"a": 1.0, "b": 1.0}
+    strategy.temp["weights"] = weights
+
+    # pandas 1.x can omit the object column, while newer pandas includes it.
+    # The sample volatility is .1 for a alone and .3 for a+b.
+    returns = pd.DataFrame({"a": [0.1, -0.1, 0.0], "b": pd.Series([0.2, -0.2, 0.0], dtype=object)})
+    expected = 1 / 6 if "b" in returns.cov().columns else 0.5
+    assert algos.TargetVol(0.05, annualization_factor=1)(strategy)
+    assert weights == pytest.approx({"a": expected, "b": expected})
+    assert strategy.temp["weights"] is weights
+
+
+@pytest.mark.parametrize(
+    "method, short_history, expected",
+    [
+        ("standard", False, {"a": 1 / 6, "b": 1 / 6}),
+        # Ledoit-Wolf shrinks the population covariance toward its diagonal
+        # mean by 1/3, giving a portfolio variance of 23/450.
+        ("ledoit-wolf", False, {"a": 0.05 / np.sqrt(23 / 450), "b": 0.05 / np.sqrt(23 / 450)}),
+        ("standard", True, {"a": 0.5, "b": 0.0}),
+    ],
+)
+def test_TargetVol_reads_weights_after_covariance_selector(method, short_history, expected):
+    dates = pd.date_range("2024-01-01", periods=4)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0], "b": [100.0, 120.0, 96.0, 96.0]}, index=dates)
+    if short_history:
+        prices.loc[dates[:3], "b"] = np.nan
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+    weights = {"a": 1.0, "b": 1.0 if short_history else 0.0}
+    strategy.temp["weights"] = weights
+    reads = []
+
+    class ObservedTargetVol(algos.TargetVol):
+        def __getattribute__(self, name):
+            if name == "covar_method":
+                reads.append(name)
+                weights["b"] = 0.0 if short_history else 1.0
+            return super().__getattribute__(name)
+
+    assert ObservedTargetVol(0.05, covar_method=method, annualization_factor=1)(strategy)
+    assert weights == pytest.approx(expected)
+    assert strategy.temp["weights"] is weights
+    assert len(reads) == (1 if method == "ledoit-wolf" else 2)
+
+
 @pytest.mark.parametrize("covar_method", ["standard", "ledoit-wolf"])
 def test_TargetVol(covar_method):
 
