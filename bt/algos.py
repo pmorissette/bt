@@ -1722,21 +1722,23 @@ class LimitWeights(Algo):
 
 
 def _estimate_covariance(algo, returns, *, standard_columns=None):
-    """Share pairwise and complete-case sampling policy between volatility Algos."""
+    """Return the covariance and selected method using shared sampling policy."""
     # Keep branch-local selector reads observable to Algo subclasses.
     if algo.covar_method == "ledoit-wolf":
+        covar_method = "ledoit-wolf"
         covar = pd.DataFrame(
             sklearn.covariance.ledoit_wolf(returns.dropna())[0],
             index=returns.columns,
             columns=returns.columns,
         )
     elif algo.covar_method == "standard":
+        covar_method = "standard"
         if standard_columns is not None:
             returns = returns.loc[:, standard_columns]
         covar = returns.cov()
     else:
         raise NotImplementedError("covar_method not implemented")
-    return covar
+    return covar, covar_method
 
 
 class TargetVol(Algo):
@@ -1747,7 +1749,8 @@ class TargetVol(Algo):
         * target_volatility: annualized volatility to target
         * lookback (DateOffset): lookback period for estimating volatility
         * lag (DateOffset): amount of time to wait to calculate the covariance
-        * covar_method: method of calculating volatility
+        * covar_method: method of calculating volatility. Standard portfolio variance
+          ignores zero weights if the covariance includes any nonzero-weight assets.
         * annualization_factor: number of periods to annualize by.
           It is assumed that target volatility is already annualized by this factor.
 
@@ -1804,9 +1807,15 @@ class TargetVol(Algo):
         prc = target.universe.loc[t0 - self.lookback : t0, selected]
         returns = bt.ffn.to_returns(prc)
 
-        covar = _estimate_covariance(self, returns)
+        covar, covar_method = _estimate_covariance(self, returns)
 
         weights = pd.Series([current_weights[x] for x in covar.columns], index=covar.columns)
+        if covar_method == "standard":
+            # Align to the native covariance columns before removing zero contributions.
+            active_columns = weights.index[~weights.eq(0).fillna(False)]
+            if 0 < len(active_columns) < len(weights):
+                covar = covar.loc[active_columns, active_columns]
+                weights = weights.loc[active_columns]
 
         vol = np.sqrt(np.matmul(weights.values.T, np.matmul(covar.values, weights.values)) * self.annualization_factor)
 
@@ -1937,7 +1946,7 @@ class PTE_Rebalance(Algo):
         # price history is too short to estimate its covariance.
         active_columns = weights.index[weights != 0]
         standard_columns = active_columns if 0 < len(active_columns) < len(weights) else None
-        covar = _estimate_covariance(self, returns, standard_columns=standard_columns)
+        covar, _ = _estimate_covariance(self, returns, standard_columns=standard_columns)
         if standard_columns is not None and covar.index.equals(standard_columns):
             weights = weights.loc[standard_columns]
 
