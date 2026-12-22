@@ -1530,6 +1530,7 @@ def test_random_benchmark_histogram_cumulative_units(cumulative, orientation, en
         if orientation == "horizontal":
             bars = [patch.get_width() for patch in ax.patches]
             label = ax.get_xlabel()
+            np.testing.assert_allclose(ax.lines[0].get_ydata(), [0.18, 0.18])
         else:
             bars = [patch.get_height() for patch in ax.patches]
             label = ax.get_ylabel()

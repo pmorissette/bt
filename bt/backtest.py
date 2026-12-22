@@ -969,10 +969,13 @@ class RandomBenchmarkResult(Result):
 
         ax = ser.hist(bins=bins, figsize=figsize, density=True, **kwargs)
         ax.set_title(title)
-        ax.axvline(self.b_stats[statistic], linewidth=4, color="r")
         distinct_count = ser.nunique()
-        if kwargs.get("cumulative") and distinct_count:
-            if kwargs.get("orientation") == "horizontal":
+        cumulative = kwargs.get("cumulative") and distinct_count
+        horizontal = kwargs.get("orientation") == "horizontal"
+        marker = ax.axhline if cumulative and horizontal else ax.axvline
+        marker(self.b_stats[statistic], linewidth=4, color="r")
+        if cumulative:
+            if horizontal:
                 ax.set_xlabel("Cumulative probability")
             else:
                 ax.set_ylabel("Cumulative probability")
