@@ -3352,6 +3352,7 @@ class TaxLiabilities(Algo):
     Net position histories cannot recover individual executions or intrabar round trips.
     A ``CorporateActions`` split is not a trade: it changes the quantity and the price of the open
     lots and leaves their total cost and their dates as they are.
+    Run wrapped ``CorporateActions`` before trading on the split bar so tax lots reflect the event order.
 
     The tax is charged as a fee, so it reduces performance and appears in ``target.fees``. If the portfolio
     loses money in a period a credit is paid to the portfolio and appears as a negative fee.
@@ -3595,7 +3596,7 @@ class TaxLiabilities(Algo):
                 splits[self._last_date] -= last_split
             for date, quantity in splits.items():
                 if quantity != 0:
-                    # Positions are split before a bar's trades, so list the split first.
+                    # Tax-lot reconstruction assumes splits precede the bar's trades.
                     quantities.loc[date] -= quantity
                     trades.append((date, security, quantity, None))
             if (
