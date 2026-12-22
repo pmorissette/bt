@@ -3350,7 +3350,8 @@ class TaxLiabilities(Algo):
     income to use the annual deduction. Wash sales and commissions are not modeled.
 
     Net position histories cannot recover individual executions or intrabar round trips.
-    Use split-adjusted prices; tax-basis adjustments for ``CorporateActions`` splits are not modeled.
+    A ``CorporateActions`` split is not a trade: it changes the quantity and the price of the open
+    lots and leaves their total cost and their dates as they are.
 
     The tax is charged as a fee, so it reduces performance and appears in ``target.fees``. If the portfolio
     loses money in a period a credit is paid to the portfolio and appears as a negative fee.
@@ -3410,7 +3411,7 @@ class TaxLiabilities(Algo):
         # security node -> list of open lots, oldest first: [date, signed quantity, price]
         self._lots = {}
         self._last_date = None
-        # security node -> (position, bid/offer paid) on the last run's bar when it ran
+        # security node -> (position, bid/offer paid, split quantity) on the last run's bar when it ran
         self._last_seen = {}
         self._records = []
         self._tax_year = None
@@ -3456,6 +3457,26 @@ class TaxLiabilities(Algo):
             lots.append([date, remaining, price])
 
         return short_term, long_term
+
+    def _split_lots(self, security, quantity):
+        """
+        Apply a split to the open lots of a security.
+
+        Args:
+            * security (SecurityBase): the split security node
+            * quantity (float): signed number of units the split added to the position
+        """
+        lots = self._lots.get(security, [])
+        held = sum(lot[1] for lot in lots)
+        if is_zero(held):
+            return
+        ratio = 1 + quantity / held
+        if is_zero(ratio):
+            # A ratio of zero leaves no position and nothing to sell later.
+            lots.clear()
+        for lot in lots:
+            lot[1] *= ratio
+            lot[2] /= ratio
 
     def _calculate_tax(self, short_term_gains, long_term_gains):
         """
@@ -3554,15 +3575,29 @@ class TaxLiabilities(Algo):
                 prices = prices.loc[self._last_date :]
             if positions.empty:
                 continue
+            # Quantities added by CorporateActions splits, by date.
+            splits = getattr(security, "_split_quantities", {})
+            split_now = splits.get(target.now, 0.0)
+            # A run saved without this value has treated its bar's split as a trade.
+            last_split = splits.get(self._last_date, 0.0)
             if self._last_date is None:
                 last_position, last_paid = 0.0, 0.0
             elif last_seen is None:
                 last_position, last_paid = np.nan, 0.0
             else:
                 # The previous bar's change is what has traded since the last run saw it.
-                last_position, last_paid = last_seen.get(security, (0.0, 0.0))
+                last_position, last_paid, *rest = last_seen.get(security, (0.0, 0.0, 0.0))
+                last_split = rest[0] if rest else last_split
             quantities = positions.diff()
             quantities.iloc[0] = positions.iloc[0] - last_position
+            splits = {date: quantity for date, quantity in splits.items() if date in quantities.index}
+            if self._last_date in splits:
+                splits[self._last_date] -= last_split
+            for date, quantity in splits.items():
+                if quantity != 0:
+                    # Positions are split before a bar's trades, so list the split first.
+                    quantities.loc[date] -= quantity
+                    trades.append((date, security, quantity, None))
             if (
                 len(quantities) <= 2
                 and type(security) is bt.Security
@@ -3573,7 +3608,7 @@ class TaxLiabilities(Algo):
                 and positions.index.equals(prices.index)
                 and not quantities.to_numpy(copy=False).any()
             ):
-                seen[security] = (positions.iloc[-1], 0.0)
+                seen[security] = (positions.iloc[-1], 0.0, split_now)
                 continue
             changes = pd.DataFrame({"quantity": quantities, "price": prices})
             changes = changes[changes["quantity"].notna() & changes["quantity"].ne(0)]
@@ -3583,12 +3618,15 @@ class TaxLiabilities(Algo):
                 if self._last_date is not None and self._last_date in spread.index:
                     spread.loc[self._last_date] -= last_paid
                 changes["price"] += spread / (changes["quantity"] * security.multiplier)
-            seen[security] = (positions.iloc[-1], 0.0 if paid is None else paid.iloc[-1])
+            seen[security] = (positions.iloc[-1], 0.0 if paid is None else paid.iloc[-1], split_now)
             for date, row in changes.iterrows():
                 trades.append((date, security, row["quantity"], row["price"]))
 
         gains_by_year = {}
         for date, security, quantity, price in sorted(trades, key=lambda trade: trade[0]):
+            if price is None:
+                self._split_lots(security, quantity)
+                continue
             st, lt = self._process_trade(security, date, quantity, price, security.multiplier)
             gains = gains_by_year.setdefault(date.year, [0.0, 0.0])
             gains[0] += st
