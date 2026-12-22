@@ -940,8 +940,9 @@ class RandomBenchmarkResult(Result):
         statistic.
 
         This helps you determine if your strategy is statistically 'better'
-        than the random versions. The KDE curve is omitted when the
-        nonmissing random statistics have only one distinct value.
+        than the random versions. Cumulative histograms show cumulative
+        probability and omit the density curve. The KDE curve is also omitted
+        when the nonmissing random statistics have only one distinct value.
 
         Args:
             * statistic (str): Statistic - any numeric statistic in
@@ -969,8 +970,14 @@ class RandomBenchmarkResult(Result):
         ax = ser.hist(bins=bins, figsize=figsize, density=True, **kwargs)
         ax.set_title(title)
         ax.axvline(self.b_stats[statistic], linewidth=4, color="r")
+        distinct_count = ser.nunique()
+        if kwargs.get("cumulative") and distinct_count:
+            if kwargs.get("orientation") == "horizontal":
+                ax.set_xlabel("Cumulative probability")
+            else:
+                ax.set_ylabel("Cumulative probability")
         # Singleton/constant samples have no KDE; leave empty-sample handling to pandas.
-        if ser.nunique() != 1:
+        elif distinct_count != 1:
             ser.plot(kind="kde", ax=ax)
 
 

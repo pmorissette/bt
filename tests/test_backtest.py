@@ -1487,8 +1487,63 @@ def test_random_benchmark_histogram_completed_result_axes(grouped):
         plt.close("all")
 
 
+@pytest.mark.parametrize(
+    "cumulative, orientation, end_prices, expected_bars",
+    [
+        (True, "vertical", [103.0, 112.0, 128.0], [1 / 3, 2 / 3, 1]),
+        (-1, "vertical", [103.0, 112.0, 128.0], [1, 2 / 3, 1 / 3]),
+        (True, "horizontal", [103.0, 112.0, 128.0], [1 / 3, 2 / 3, 1]),
+        (-1, "horizontal", [103.0, 112.0, 128.0], [1, 2 / 3, 1 / 3]),
+        (False, "vertical", [103.0, 112.0, 128.0], [20 / 3, 20 / 9, 5 / 3]),
+        (True, "vertical", [112.0, 112.0, 112.0], [0, 1, 1]),
+    ],
+)
+def test_random_benchmark_histogram_cumulative_units(cumulative, orientation, end_prices, expected_bars):
+    from matplotlib import pyplot as plt
+
+    plt.switch_backend("Agg")
+    dates = pd.date_range("2024-01-01", periods=2)
+    backtests = []
+    for i, price in enumerate([118.0, *end_prices]):
+        strategy = _make_benchmark_rebalance_strategy(f"portfolio_{i}")
+        data = pd.DataFrame({"a": [100.0, price]}, index=dates)
+        backtest = bt.Backtest(strategy, data, initial_capital=1000.0, progress_bar=False)
+        backtest.run()
+        backtests.append(backtest)
+    result = bt.backtest.RandomBenchmarkResult(*backtests)
+    # Ten shares bought at 100 produce the literal returns used by the bins.
+    np.testing.assert_allclose(result.r_stats.loc["total_return"].astype(float), (np.array(end_prices) - 100) / 100)
+    assert result.b_stats["total_return"] == pytest.approx(0.18)
+
+    try:
+        fig, (ax, neighbor) = plt.subplots(1, 2)
+        neighbor.set_ylabel("Unrelated")
+        unrelated = plt.figure()
+        figures_before = set(plt.get_fignums())
+        assert result.plot_histogram("total_return", ax=ax, bins=[0, 0.05, 0.2, 0.4], cumulative=cumulative, orientation=orientation) is None
+        fig.canvas.draw()
+        assert set(plt.get_fignums()) == figures_before
+        assert not unrelated.axes
+        assert neighbor.get_ylabel() == "Unrelated"
+        assert not neighbor.lines and not neighbor.patches
+        assert ax.get_title() == "total_return histogram"
+        if orientation == "horizontal":
+            bars = [patch.get_width() for patch in ax.patches]
+            label = ax.get_xlabel()
+        else:
+            bars = [patch.get_height() for patch in ax.patches]
+            label = ax.get_ylabel()
+            np.testing.assert_allclose(ax.lines[0].get_xdata(), [0.18, 0.18])
+        np.testing.assert_allclose(bars, expected_bars)
+        assert label == ("Cumulative probability" if cumulative else "Density")
+        assert len(ax.lines) == (1 if cumulative else 2)
+    finally:
+        plt.close("all")
+
+
+@pytest.mark.parametrize("cumulative", [False, True, -1])
 @pytest.mark.parametrize("samples", [[], [np.nan, np.nan]])
-def test_random_benchmark_histogram_preserves_empty_sample_error(samples):
+def test_random_benchmark_histogram_preserves_empty_sample_error(samples, cumulative):
     from matplotlib import pyplot as plt
 
     # Render without depending on a GUI toolkit being available on CI runners.
@@ -1500,7 +1555,7 @@ def test_random_benchmark_histogram_preserves_empty_sample_error(samples):
     try:
         # No observations is distinct from a constant sample; retain pandas' rejection.
         with pytest.raises(ValueError):
-            result.plot_histogram("total_return")
+            result.plot_histogram("total_return", cumulative=cumulative)
     finally:
         plt.close("all")
 
