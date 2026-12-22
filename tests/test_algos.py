@@ -3436,6 +3436,36 @@ def test_select_n_perc():
     assert "c1" in selected
 
 
+@pytest.mark.parametrize("sort_descending", [True, False])
+@pytest.mark.parametrize(
+    "n, count, expected",
+    [
+        # These products are whole numbers, but come out just below them in floating point.
+        (0.7, 90, 63),
+        (0.29, 100, 29),
+        (0.57, 200, 114),
+        (0.58, 50, 29),
+        (np.float32(0.29), 100, 29),
+        # Everything else is still rounded down.
+        (0.5, 3, 1),
+        (0.7, 91, 63),
+        (0.999, 100, 99),
+        (0.999999999999, 100, 99),
+        (0.1, 9, 0),
+        (1 / 3, 3, 1),
+    ],
+)
+def test_select_n_perc_keeps_whole_counts(n, count, expected, sort_descending):
+    names = [f"c{i}" for i in range(count)]
+    s = bt.Strategy("s")
+    s.temp["stat"] = pd.Series(np.arange(count, dtype=float), index=names)
+
+    assert algos.SelectN(n=n, sort_descending=sort_descending)(s)
+
+    ranked = names[::-1] if sort_descending else names
+    assert s.temp["selected"] == ranked[:expected]
+
+
 def test_select_momentum():
     algo = algos.SelectMomentum(n=1, lookback=pd.DateOffset(days=3))
 

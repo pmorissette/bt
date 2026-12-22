@@ -8,6 +8,7 @@ import numbers
 import operator
 import random
 import re
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -712,7 +713,8 @@ class SelectN(Algo):
     top or bottom N based on sort_descending parameter.
 
     Args:
-        * n (int): select top n items.
+        * n (int, float): select top n items. A value below 1 is the fraction of the
+          ranked items to select, rounded down to a whole number of items.
         * sort_descending (bool): Should the stat be sorted in descending order
           before selecting the first n items?
         * all_or_none (bool): If true, only populates temp['selected'] if we
@@ -745,7 +747,14 @@ class SelectN(Algo):
 
         # handle percent n
         if self.n < 1:
-            keep_n = int(self.n * len(stat))
+            count = len(stat)
+            scaled = self.n * count
+            keep_n = int(scaled)
+            if isinstance(self.n, (float, np.floating)) and scaled != keep_n:
+                # Recover whole counts like 0.7 * 90 from the decimal fraction.
+                exact = Fraction(str(self.n)) * count
+                if exact.denominator == 1:
+                    keep_n = exact.numerator
         else:
             # Whole-number floats like 2.0 cannot slice a Series.
             keep_n = int(self.n)
