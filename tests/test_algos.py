@@ -8132,6 +8132,104 @@ def test_tax_liabilities_includes_bid_offer_with_multipliers(direction, multipli
     assert strategy.fees.sum() == pytest.approx(gain * 0.4)
 
 
+def _split_backtest(prices, splits, trades, nested=False, wrap=lambda algo: algo):
+    """Trade fixed quantities by date in a taxed strategy, or in the child of one."""
+    splits = pd.DataFrame({"c1": splits}, index=prices.index)
+
+    def trade(target):
+        if target.now in trades:
+            target.transact(trades[target.now], "c1")
+        return True
+
+    def fund(target):
+        if target.now == prices.index[0]:
+            target.allocate(50000.0, "sleeve")
+        return True
+
+    trading = [wrap(algos.CorporateActions(splits * 0.0, splits)), trade]
+    if nested:
+        strategy = bt.Strategy("root", [fund, _tax_algo()], [bt.Strategy("sleeve", trading, ["c1"])])
+    else:
+        strategy = bt.Strategy("s", [*trading, _tax_algo()], ["c1"])
+    backtest = bt.Backtest(strategy, pd.DataFrame({"c1": prices}), integer_positions=False, progress_bar=False)
+    backtest.run()
+    return backtest.strategy
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize(
+    "trades, gains",
+    [
+        # 100 shares bought at 100 become 200 shares, which are sold at 60.
+        ({0: 100.0, 2: -200.0}, [0.0, 0.0, 2000.0, 0.0]),
+        # Half of them are sold at 50 on the day of the split, which leaves the position at 100.
+        ({0: 100.0, 1: -100.0, 2: -100.0}, [0.0, 0.0, 1000.0, 0.0]),
+        # A short position splits as well and is covered at 60.
+        ({0: -100.0, 2: 200.0}, [0.0, 0.0, -2000.0, 0.0]),
+        # No position is open at the split.
+        ({1: 100.0, 2: -100.0}, [0.0, 0.0, 1000.0, 0.0]),
+    ],
+)
+def test_tax_liabilities_split_is_not_a_trade(trades, gains, nested):
+    dates = pd.date_range("2020-01-01", periods=5)
+    prices = pd.Series([100.0, 50.0, 60.0, 60.0, 60.0], index=dates)
+
+    strategy = _split_backtest(prices, [1.0, 2.0, 1.0, 1.0, 1.0], {dates[i]: q for i, q in trades.items()}, nested)
+
+    liabilities = strategy.perm["tax_liabilities"]["short_term_gain"]
+    if nested:
+        # The parent's Algos run first, so it sees each trade one bar later.
+        liabilities = liabilities.shift(-1).dropna()
+    assert liabilities.iloc[:4].tolist() == pytest.approx(gains)
+
+
+@pytest.mark.parametrize("ratio", [2.0, 1.5, 0.25])
+@pytest.mark.parametrize(
+    "nested, wrap",
+    [
+        (False, lambda algo: algo),
+        (True, lambda algo: algo),
+        # Within Or, the split waits for the child's turn, after the parent has been taxed.
+        (True, lambda algo: algos.Or([algo])),
+    ],
+    ids=["flat", "nested", "nested_late"],
+)
+def test_tax_liabilities_split_matches_adjusted_prices(ratio, nested, wrap):
+    dates = pd.date_range("2020-01-01", periods=600)
+    adjusted = pd.Series(np.linspace(10.0, 20.0, 600), index=dates)
+    # Shares in split-adjusted terms. The sales reach over lots from before and after the split.
+    trades = {dates[0]: 100.0, dates[100]: 60.0, dates[300]: 30.0, dates[500]: -120.0, dates[550]: -70.0}
+    splits = pd.Series(1.0, index=dates)
+    expected = _split_backtest(adjusted, splits, trades, nested)
+
+    splits.iloc[300] = ratio
+    factor = splits.cumprod()
+    actual = _split_backtest(adjusted / factor, splits, {date: q * factor[date] for date, q in trades.items()}, nested, wrap)
+
+    assert expected.perm["tax_liabilities"][["short_term_gain", "long_term_gain"]].sum().gt(0).all()
+    pd.testing.assert_frame_equal(actual.perm["tax_liabilities"], expected.perm["tax_liabilities"])
+    pd.testing.assert_series_equal(actual.values, expected.values)
+
+
+def test_tax_liabilities_split_after_state_saved_without_splits():
+    dates = pd.date_range("2020-01-01", periods=3)
+    splits = pd.DataFrame({"c1": [1.0, 2.0, 1.0]}, index=dates)
+    actions, tax = algos.CorporateActions(splits * 0.0, splits), _tax_algo()
+    strategy = _tax_strategy(pd.Series([100.0, 50.0, 60.0], index=dates))
+    _trade(strategy, dates[0], 100)
+    tax(strategy)
+    # Earlier versions kept only the position and the bid/offer paid.
+    tax._last_seen = {security: seen[:2] for security, seen in tax._last_seen.items()}
+
+    strategy.update(dates[1])
+    actions(strategy)
+    tax(strategy)
+    _trade(strategy, dates[2], -200)
+    tax(strategy)
+
+    np.testing.assert_allclose(tax.liabilities["short_term_gain"], [0.0, 0.0, 2000.0])
+
+
 def test_tax_liabilities_keeps_lot_identity_after_pickle():
     dates = pd.date_range("2020-01-01", periods=2)
     taxes = _tax_algo()
