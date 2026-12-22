@@ -74,7 +74,7 @@
 <p>For example, what if we wanted to select securities that were below their sma? Or what if we only wanted securities that were 5% above their sma?</p>
 <p>What we could do instead is pre-calculate the selection logic DataFrame (a fast, vectorized operation) and write a generic Algo that takes in this boolean DataFrame and returns the securities where the value is True on a given date. This will be must faster and much more reusable. Let’s see how the implementation looks like.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">class</span><span class="w"> </span><span class="nc">SelectWhere</span><span class="p">(</span><span class="n">bt</span><span class="o">.</span><span class="n">Algo</span><span class="p">):</span>
-<span class="w">    </span>
+    
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Selects securities based on an indicator DataFrame.</span>
 <span class="sd">    </span>

@@ -2301,21 +2301,23 @@ window.runMermaid = runMermaid;</script>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_estimate_covariance</span><span class="p">(</span><span class="n">algo</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Share pairwise and complete-case sampling policy between volatility Algos."""</span>
+<span class="w">    </span><span class="sd">"""Return the covariance and selected method using shared sampling policy."""</span>
     <span class="c1"># Keep branch-local selector reads observable to Algo subclasses.</span>
     <span class="k">if</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"ledoit-wolf"</span><span class="p">:</span>
+        <span class="n">covar_method</span> <span class="o">=</span> <span class="s2">"ledoit-wolf"</span>
         <span class="n">covar</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
             <span class="n">sklearn</span><span class="o">.</span><span class="n">covariance</span><span class="o">.</span><span class="n">ledoit_wolf</span><span class="p">(</span><span class="n">returns</span><span class="o">.</span><span class="n">dropna</span><span class="p">())[</span><span class="mi">0</span><span class="p">],</span>
             <span class="n">index</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
             <span class="n">columns</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="k">elif</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"standard"</span><span class="p">:</span>
+        <span class="n">covar_method</span> <span class="o">=</span> <span class="s2">"standard"</span>
         <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">returns</span> <span class="o">=</span> <span class="n">returns</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span> <span class="n">standard_columns</span><span class="p">]</span>
         <span class="n">covar</span> <span class="o">=</span> <span class="n">returns</span><span class="o">.</span><span class="n">cov</span><span class="p">()</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">"covar_method not implemented"</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">covar</span>
+    <span class="k">return</span> <span class="n">covar</span><span class="p">,</span> <span class="n">covar_method</span>
 
 
 <div class="viewcode-block" id="TargetVol">
@@ -2328,7 +2330,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        * target_volatility: annualized volatility to target</span>
 <span class="sd">        * lookback (DateOffset): lookback period for estimating volatility</span>
 <span class="sd">        * lag (DateOffset): amount of time to wait to calculate the covariance</span>
-<span class="sd">        * covar_method: method of calculating volatility</span>
+<span class="sd">        * covar_method: method of calculating volatility. Standard portfolio variance</span>
+<span class="sd">          ignores zero weights if the covariance includes any nonzero-weight assets.</span>
 <span class="sd">        * annualization_factor: number of periods to annualize by.</span>
 <span class="sd">          It is assumed that target volatility is already annualized by this factor.</span>
 
@@ -2385,9 +2388,15 @@ window.runMermaid = runMermaid;</script>
         <span class="n">prc</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookback</span> <span class="p">:</span> <span class="n">t0</span><span class="p">,</span> <span class="n">selected</span><span class="p">]</span>
         <span class="n">returns</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">to_returns</span><span class="p">(</span><span class="n">prc</span><span class="p">)</span>
 
-        <span class="n">covar</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">)</span>
+        <span class="n">covar</span><span class="p">,</span> <span class="n">covar_method</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">)</span>
 
         <span class="n">weights</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">([</span><span class="n">current_weights</span><span class="p">[</span><span class="n">x</span><span class="p">]</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">covar</span><span class="o">.</span><span class="n">columns</span><span class="p">],</span> <span class="n">index</span><span class="o">=</span><span class="n">covar</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"standard"</span><span class="p">:</span>
+            <span class="c1"># Align to the native covariance columns before removing zero contributions.</span>
+            <span class="n">active_columns</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="o">~</span><span class="n">weights</span><span class="o">.</span><span class="n">eq</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="kc">False</span><span class="p">)]</span>
+            <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">active_columns</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">):</span>
+                <span class="n">covar</span> <span class="o">=</span> <span class="n">covar</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">active_columns</span><span class="p">,</span> <span class="n">active_columns</span><span class="p">]</span>
+                <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">active_columns</span><span class="p">]</span>
 
         <span class="n">vol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matmul</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">matmul</span><span class="p">(</span><span class="n">covar</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">weights</span><span class="o">.</span><span class="n">values</span><span class="p">))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">annualization_factor</span><span class="p">)</span>
 
@@ -2521,7 +2530,7 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># price history is too short to estimate its covariance.</span>
         <span class="n">active_columns</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
         <span class="n">standard_columns</span> <span class="o">=</span> <span class="n">active_columns</span> <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">active_columns</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
-        <span class="n">covar</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="n">standard_columns</span><span class="p">)</span>
+        <span class="n">covar</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="n">standard_columns</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">covar</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">standard_columns</span><span class="p">):</span>
             <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">standard_columns</span><span class="p">]</span>
 

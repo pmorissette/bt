@@ -1409,7 +1409,8 @@ the inteval [now - lookback - lag, now - lag]</p></li>
 <li><p><strong>target_volatility</strong> (<em>*</em>) – annualized volatility to target</p></li>
 <li><p><strong>lookback</strong> (<em>*</em>) – lookback period for estimating volatility</p></li>
 <li><p><strong>lag</strong> (<em>*</em>) – amount of time to wait to calculate the covariance</p></li>
-<li><p><strong>covar_method</strong> (<em>*</em>) – method of calculating volatility</p></li>
+<li><p><strong>covar_method</strong> (<em>*</em>) – method of calculating volatility. Standard portfolio variance
+ignores zero weights if the covariance includes any nonzero-weight assets.</p></li>
 <li><p><strong>annualization_factor</strong> (<em>*</em>) – number of periods to annualize by.
 It is assumed that target volatility is already annualized by this factor.</p></li>
 </ul>
