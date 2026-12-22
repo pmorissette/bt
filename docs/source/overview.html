@@ -1453,7 +1453,9 @@ liability, charging or refunding its change. Trades are assigned to their actual
 years, including when a run spans multiple years. Carryforwards assume sufficient ordinary
 income to use the annual deduction. Wash sales and commissions are not modeled.</p>
 <p>Net position histories cannot recover individual executions or intrabar round trips.
-Use split-adjusted prices; tax-basis adjustments for <code class="docutils literal notranslate"><span class="pre">CorporateActions</span></code> splits are not modeled.</p>
+A <code class="docutils literal notranslate"><span class="pre">CorporateActions</span></code> split is not a trade: it changes the quantity and the price of the open
+lots and leaves their total cost and their dates as they are.
+Run wrapped <code class="docutils literal notranslate"><span class="pre">CorporateActions</span></code> before trading on the split bar so tax lots reflect the event order.</p>
 <p>The tax is charged as a fee, so it reduces performance and appears in <code class="docutils literal notranslate"><span class="pre">target.fees</span></code>. If the portfolio
 loses money in a period a credit is paid to the portfolio and appears as a negative fee.</p>
 <p>Place this Algo after any Algos that trade on the same bar (for example, after
@@ -3175,6 +3177,9 @@ adjustment.</p>
 left unfilled if cost adjustment would produce a trade in the
 opposite direction. An affordable trade may still exist. The
 quantity search is not retried.</p>
+<p>Fractional quantities use up the whole amount, unless the commission
+jumps there, for example because it is rounded to cents. The outlay
+then stays below amount by less than the jump.</p>
 </div>
 </dd></dl>
 
