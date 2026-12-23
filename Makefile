@@ -40,7 +40,7 @@ check-dist:  ## check sdist and wheel contents
 	check-dist -v --rebuild
 
 check-types:  ## check Python types (advisory)
-	ty check bt
+	python -m ty check bt
 
 checks: check-dist  ## run distribution checks
 check: checks
