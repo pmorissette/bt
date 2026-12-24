@@ -8,6 +8,7 @@ import numbers
 import operator
 import random
 import re
+from collections.abc import Iterator
 from fractions import Fraction
 
 import numpy as np
@@ -2570,14 +2571,14 @@ class Or(Algo):
     orAlgo will return True if it is the first date or if it is 1st of the month
 
     Args:
-        * list_of_algos: Iterable list of algos.
+        * list_of_algos: Iterable of algos. Iterators are consumed at construction.
           Runs each algo and
           returns true if any algo returns true.
     """
 
     def __init__(self, list_of_algos):
         super().__init__()
-        self._list_of_algos = list_of_algos
+        self._list_of_algos = list(list_of_algos) if isinstance(list_of_algos, Iterator) else list_of_algos
 
     def __call__(self, target):
         res = False
