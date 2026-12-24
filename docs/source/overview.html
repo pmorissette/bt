@@ -639,6 +639,10 @@ applied; completed changes are not rolled back.
 If a source close fails with its nonzero position unchanged, the marker
 newly added for that close is removed. Other effects are not undone,
 and a partially executed roll is not guaranteed to be safe to retry.</p>
+<p>A position received by a security whose roll date has passed can roll
+onward on the next call. Matured securities remain excluded by
+<code class="docutils literal notranslate"><span class="pre">SelectActive</span></code> while waiting to roll. Cyclic chains and self-rolls
+stop after the initial transfers.</p>
 <dl class="simple">
 <dt>Sets:</dt><dd><ul class="simple">
 <li><p>target.perm[‘rolled’] : to keep track of which securities have already rolled</p></li>
