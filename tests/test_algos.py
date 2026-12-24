@@ -5800,11 +5800,14 @@ def test_roll_positions_after_date_preserves_markers_after_custom_close(roll_str
         (np.float32(0.25), 2**24 + 1, 4_194_304.25),
     ],
 )
-def test_roll_positions_after_date_preserves_boxed_factor_products(factor, position, expected):
+@pytest.mark.parametrize("zero_dimensional", [False, True])
+def test_roll_positions_after_date_preserves_boxed_factor_products(factor, position, expected, zero_dimensional):
     dates = pd.date_range("2024-01-01", periods=3)
     prices = pd.DataFrame({"old": 1.0, "new": [1.0, 1.0, 1.25]}, index=dates)
     # An object column retains the NumPy scalar. Narrowing the position first
     # would overflow in the first case and round away one unit in the others.
+    if zero_dimensional:
+        factor = np.array(factor)
     roll = pd.DataFrame(
         {"date": [dates[1]], "target": ["new"], "factor": np.array([factor], dtype=object)},
         index=["old"],
