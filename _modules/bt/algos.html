@@ -3399,9 +3399,13 @@ window.runMermaid = runMermaid;</script>
             <span class="k">if</span> <span class="n">sec_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
                 <span class="k">continue</span>
 
+            <span class="k">if</span> <span class="n">factor_array</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float16</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">):</span>
+                <span class="n">factor</span> <span class="o">=</span> <span class="n">factor_array</span><span class="o">.</span><span class="n">item</span><span class="p">()</span>
             <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">over</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">):</span>
                 <span class="k">try</span><span class="p">:</span>
-                    <span class="n">contribution</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">factor</span> <span class="o">*</span> <span class="n">target</span><span class="p">[</span><span class="n">sec_name</span><span class="p">]</span><span class="o">.</span><span class="n">position</span><span class="p">)</span>
+                    <span class="c1"># A split can leave the position in a narrow dtype too.</span>
+                    <span class="n">position</span> <span class="o">=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target</span><span class="p">[</span><span class="n">sec_name</span><span class="p">]</span><span class="o">.</span><span class="n">position</span><span class="p">)</span>
+                    <span class="n">contribution</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">factor</span> <span class="o">*</span> <span class="n">position</span><span class="p">)</span>
                     <span class="n">new_quantity</span> <span class="o">=</span> <span class="n">contribution</span>
                     <span class="n">new_sec</span> <span class="o">=</span> <span class="n">sec_fields</span><span class="p">[</span><span class="s2">"target"</span><span class="p">]</span>
                     <span class="k">if</span> <span class="n">new_sec</span> <span class="ow">in</span> <span class="n">transactions</span><span class="p">:</span>
