@@ -936,7 +936,7 @@ class RandomBenchmarkResult(Result):
         """
         Plots the distribution of a given statistic. The histogram
         represents the distribution of the random strategies' statistic
-        and the vertical line is the value of the benchmarked strategy's
+        and the line across the bars marks the benchmarked strategy's
         statistic.
 
         This helps you determine if your strategy is statistically 'better'
@@ -972,13 +972,27 @@ class RandomBenchmarkResult(Result):
         distinct_count = ser.nunique()
         cumulative = kwargs.get("cumulative") and distinct_count
         horizontal = kwargs.get("orientation") == "horizontal"
-        marker = ax.axhline if cumulative and horizontal else ax.axvline
+        marker = ax.axhline if horizontal else ax.axvline
         marker(self.b_stats[statistic], linewidth=4, color="r")
         if cumulative:
             if horizontal:
                 ax.set_xlabel("Cumulative probability")
             else:
                 ax.set_ylabel("Cumulative probability")
+        elif horizontal:
+            ax.set_xlabel("Density")
+            if distinct_count != 1:
+                # pandas draws KDEs vertically. Keep the histogram's data limits
+                # and extend them with the curve in its final orientation.
+                limits = ax.dataLim.frozen()
+                ylabel = ax.get_ylabel()
+                ser.plot(kind="kde", ax=ax)
+                line = ax.lines[-1]
+                line.set_data(line.get_ydata(), line.get_xdata())
+                ax.set_ylabel(ylabel)
+                ax.dataLim = limits
+                ax.update_datalim(line.get_xydata())
+                ax.autoscale_view()
         # Singleton/constant samples have no KDE; leave empty-sample handling to pandas.
         elif distinct_count != 1:
             ser.plot(kind="kde", ax=ax)
