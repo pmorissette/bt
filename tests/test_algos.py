@@ -4274,6 +4274,18 @@ def test_or_reuses_signals_from_an_iterator():
         assert gate(target) == expected
 
 
+def test_or_reads_changes_to_the_signal_list():
+    signals = []
+    gate = algos.Or(signals)
+    target = mock.MagicMock()
+
+    assert not gate(target)
+    signals.append(lambda target: True)
+    assert gate(target)
+    signals.clear()
+    assert not gate(target)
+
+
 def test_or_accepts_a_generator_in_a_backtest():
     dates = pd.date_range("2025-01-01", periods=4)
     prices = pd.DataFrame({"asset": 100.0}, index=dates)
