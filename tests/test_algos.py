@@ -4264,6 +4264,27 @@ def test_or():
     assert orAlgo(target)
 
 
+def test_or_reuses_signals_from_an_iterator():
+    dates = pd.date_range("2025-01-01", periods=4)
+    target = mock.MagicMock()
+    gate = algos.Or(iter([algos.RunOnDate(dates[1]), algos.RunOnDate(dates[3])]))
+
+    for date, expected in zip(dates, [False, True, False, True]):
+        target.now = date
+        assert gate(target) == expected
+
+
+def test_or_accepts_a_generator_in_a_backtest():
+    dates = pd.date_range("2025-01-01", periods=4)
+    prices = pd.DataFrame({"asset": 100.0}, index=dates)
+    gate = algos.Or(algos.RunOnDate(date) for date in dates[1::2])
+    strategy = bt.Strategy("scheduled", [gate, algos.CapitalFlow(100)])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000.0, progress_bar=False)
+    backtest.run()
+
+    assert backtest.strategy.values.loc[dates].tolist() == [1000, 1100, 1100, 1200]
+
+
 def _target_vol_label_prices():
     returns = np.array([[0.10, 0.02], [-0.10, -0.04], [0.20, 0.06], [-0.20, -0.02], [0.10, 0.04], [-0.10, -0.06]])
     return pd.DataFrame(

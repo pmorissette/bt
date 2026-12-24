@@ -2572,7 +2572,8 @@ class Or(Algo):
 
     def __init__(self, list_of_algos):
         super().__init__()
-        self._list_of_algos = list_of_algos
+        # Strategies are copied for each backtest, so hold concrete signals.
+        self._list_of_algos = list(list_of_algos)
 
     def __call__(self, target):
         res = False
