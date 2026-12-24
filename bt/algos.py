@@ -2736,8 +2736,8 @@ class RollPositionsAfterDates(Algo):
 
     A position received by a security whose roll date has passed can roll
     onward on the next call. Matured securities remain excluded by
-    ``SelectActive`` while waiting to roll. Cyclic chains stop after the
-    initial transfers.
+    ``SelectActive`` while waiting to roll. Cyclic chains and self-rolls
+    stop after the initial transfers.
 
     Sets:
         * target.perm['rolled'] : to keep track of which securities have already rolled
@@ -2830,8 +2830,8 @@ class RollPositionsAfterDates(Algo):
         if destinations:
             roll_targets = roll_data["target"].to_dict()
             for name in destinations:
-                visited = set()
-                current = name
+                visited = {name}
+                current = roll_targets[name]
                 # A self-roll ends a chain. Other cycles would restart it.
                 while current in roll_targets and roll_targets[current] != current and current not in visited:
                     visited.add(current)

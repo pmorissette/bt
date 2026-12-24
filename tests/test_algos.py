@@ -5479,6 +5479,26 @@ def test_roll_positions_after_date_does_not_restart_a_cycle():
         assert strategy.perm["rolled"] == {"a", "b"}
 
 
+@pytest.mark.parametrize("staggered", [False, True])
+def test_roll_positions_after_date_does_not_repeat_a_destination_self_roll(staggered):
+    dates = pd.date_range("2026-01-01", periods=4)
+    strategy = bt.Strategy("roll", children=[bt.Security("a"), bt.Security("b")])
+    roll = pd.DataFrame({"date": [dates[2] if staggered else dates[1], dates[1]], "target": ["b", "b"], "factor": [1.0, 0.5]}, index=["a", "b"])
+    strategy.setup(pd.DataFrame(100.0, index=dates, columns=["a", "b"]), roll=roll)
+    strategy.update(dates[0])
+    strategy.transact(3, "a")
+    strategy.transact(10, "b")
+    algo = algos.RollPositionsAfterDates("roll")
+
+    for date in dates[1:]:
+        strategy.update(date)
+        assert algo(strategy)
+
+    assert strategy["a"].position == 0
+    assert strategy["b"].position == 8
+    assert strategy.perm["rolled"] == {"a", "b"}
+
+
 def test_roll_positions_after_date_retries_pending_close_without_reentry():
     dates = pd.date_range("2026-01-01", periods=3)
     strategy = bt.Strategy("roll", children=[bt.Security("a"), bt.Security("b")])
