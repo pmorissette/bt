@@ -5239,9 +5239,8 @@ def test_roll_positions_after_date():
     assert c1.position == 200  # From c2
     assert c2.position == 0
     assert c3.position == 100 + 50
-    # c1 received c2's position after its own roll date, so it is not marked
-    # rolled yet: the received position rolls onward on the next call.
-    assert s.perm["rolled"] == set(["c2"])
+    # c1 received c2's position but remains inactive while waiting to roll.
+    assert s.perm["rolled"] == {"c1", "c2"}
 
     algo(s)
     assert c1.position == 0
@@ -5414,7 +5413,7 @@ def test_roll_positions_after_date_rolls_on_a_lazily_added_target():
     s.update(dts[1])
     algo(s)
     assert s["c2"].position == 100
-    assert s.perm["rolled"] == {"c1"}
+    assert s.perm["rolled"] == {"c1", "c2"}
 
     s.update(dts[2])
     algo(s)
@@ -5424,14 +5423,15 @@ def test_roll_positions_after_date_rolls_on_a_lazily_added_target():
 
 
 @pytest.mark.parametrize("held", [0, 50])
-def test_roll_positions_after_date_rolls_on_a_declared_target(held):
+@pytest.mark.parametrize("staggered", [False, True])
+def test_roll_positions_after_date_rolls_on_a_declared_target(held, staggered):
     # Same chain as the lazily added target above, but c2 is declared as a
     # normal child. Declaration style must not strand the received position
     # in the expired intermediate security.
     s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2"), bt.Security("c3", lazy_add=True)])
-    dts = pd.date_range("2010-01-01", periods=3)
+    dts = pd.date_range("2010-01-01", periods=4)
     data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
-    roll = pd.DataFrame({"date": [dts[0], dts[0]], "target": ["c2", "c3"], "factor": [1.0, 1.0]}, index=["c1", "c2"])
+    roll = pd.DataFrame({"date": [dts[2] if staggered else dts[1], dts[1]], "target": ["c2", "c3"], "factor": [1.0, 1.0]}, index=["c1", "c2"])
 
     algo = algos.RollPositionsAfterDates("roll")
     s.setup(data, roll=roll)
@@ -5440,18 +5440,79 @@ def test_roll_positions_after_date_rolls_on_a_declared_target(held):
     if held:
         s.transact(held, "c2")
 
-    s.update(dts[1])
+    if staggered:
+        s.update(dts[1])
+        algo(s)
+        assert s.perm["rolled"] == {"c2"}
+
+    s.update(dts[2])
     algo(s)
     assert s["c1"].position == 0
     assert s["c2"].position == 100
     assert s["c3"].position == held
-    assert s.perm["rolled"] == {"c1"}
+    assert s.perm["rolled"] == {"c1", "c2"}
+    s.temp["selected"] = ["c1", "c2", "c3"]
+    assert algos.SelectActive()(s)
+    assert s.temp["selected"] == ["c3"]
 
-    s.update(dts[2])
+    s.update(dts[3])
     algo(s)
     assert s["c2"].position == 0
     assert s["c3"].position == 100 + held
     assert s.perm["rolled"] == {"c1", "c2"}
+
+
+def test_roll_positions_after_date_does_not_restart_a_cycle():
+    dates = pd.date_range("2026-01-01", periods=4)
+    strategy = bt.Strategy("roll", children=[bt.Security("a"), bt.Security("b")])
+    roll = pd.DataFrame({"date": dates[1], "target": ["b", "a"], "factor": [1.0, 1.0]}, index=["a", "b"])
+    strategy.setup(pd.DataFrame(100.0, index=dates, columns=["a", "b"]), roll=roll)
+    strategy.update(dates[0])
+    strategy.transact(2, "a")
+    algo = algos.RollPositionsAfterDates("roll")
+
+    for date in dates[1:]:
+        strategy.update(date)
+        assert algo(strategy)
+        assert strategy["a"].position == 0
+        assert strategy["b"].position == 2
+        assert strategy.perm["rolled"] == {"a", "b"}
+
+
+def test_roll_positions_after_date_retries_pending_close_without_reentry():
+    dates = pd.date_range("2026-01-01", periods=3)
+    strategy = bt.Strategy("roll", children=[bt.Security("a"), bt.Security("b")])
+    roll = pd.DataFrame({"date": dates[1], "target": ["b", "c"], "factor": [1.0, 1.0]}, index=["a", "b"])
+    strategy.setup(pd.DataFrame(100.0, index=dates, columns=["a", "b", "c"]), roll=roll)
+    strategy.update(dates[0])
+    strategy.transact(2, "a")
+    algo = algos.RollPositionsAfterDates("roll")
+    strategy.update(dates[1])
+    algo(strategy)
+    strategy.update(dates[2])
+
+    def reject_close(quantity, price):
+        raise ValueError("fee unavailable")
+
+    strategy.set_commissions(reject_close)
+    with pytest.raises(ValueError, match="fee unavailable"):
+        algo(strategy)
+    assert strategy["b"].position == 2
+    assert strategy.perm["rolled"] == {"a", "b"}
+
+    calls = []
+
+    def reenter_once(quantity, price):
+        calls.append(quantity)
+        if len(calls) == 1:
+            algo(strategy)
+        return 0.0
+
+    strategy.set_commissions(reenter_once)
+    assert algo(strategy)
+    assert calls == [-2.0, 2.0]
+    assert strategy["b"].position == 0
+    assert strategy["c"].position == 2
 
 
 @pytest.fixture(params=[(bt.Strategy, bt.Security), (bt.FixedIncomeStrategy, bt.FixedIncomeSecurity)], ids=["equity", "fixed-income"])
@@ -5705,9 +5766,7 @@ def test_roll_positions_after_date_allows_finite_destination_positions(destinati
     assert strategy["old"].position == 0
     assert strategy["new"].position == (1e308 if destination_due else 0.0)
     assert strategy.value == 0
-    # A due destination that received a position rolls it on a later call,
-    # so only the source is marked rolled after this call.
-    assert strategy.perm["rolled"] == {"old"}
+    assert strategy.perm["rolled"] == ({"old", "new"} if destination_due else {"old"})
 
 
 def test_replay_transactions():
