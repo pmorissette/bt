@@ -6197,6 +6197,132 @@ def test_simulate_rfq_transactions():
     assert c2.bidoffer_paid == 150
 
 
+@pytest.mark.parametrize("lazy", [False, True])
+def test_update_risk_narrow_table_reaches_hedge(lazy):
+    dates = pd.bdate_range("2024-06-03", periods=3)
+    prices = pd.DataFrame(1.0, index=dates.tz_localize("America/New_York"), columns=["a", "h"])
+    unit_risk = pd.DataFrame({"a": 0.25, "h": 2.0}, index=dates, dtype="float16")
+    before_hedge = []
+
+    def buy(target):
+        target.transact(100_000, "a")
+        return True
+
+    def record(target):
+        before_hedge.append(target.risk["d"])
+        return True
+
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [
+            algos.RunOnce(),
+            buy,
+            algos.UpdateRisk("d", history=2),
+            record,
+            algos.SelectThese(["h"]),
+            algos.HedgeRisks(["d"]),
+            algos.UpdateRisk("d", history=2),
+        ],
+        children=[bt.FixedIncomeSecurity("a", lazy_add=lazy), bt.HedgeSecurity("h", lazy_add=lazy)],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=1_000_000, additional_data={"unit_risk": {"d": unit_risk}}, progress_bar=False)
+    with np.errstate(over="raise", invalid="raise"):
+        backtest.run()
+
+    # The position exceeds float16's range, but its exposure is 100,000 × 0.25.
+    # Each hedge unit offsets 2, so the remaining risk is zero.
+    root = backtest.strategy
+    assert before_hedge == [25_000]
+    assert root["a"].position == 100_000
+    assert root["h"].position == -12_500
+    for node, expected in [(root["a"], 25_000), (root["h"], -25_000), (root, 0)]:
+        assert float(node.risk["d"]) == expected
+        assert node.risks.loc[prices.index[0], "d"] == expected
+
+
+@pytest.mark.parametrize(
+    "dtype, unit, quantity, multiplier, expected",
+    [
+        # The position exceeds float16's range even for a short or a zero unit risk.
+        ("float16", 0.25, -100_000, 1, -25_000),
+        ("float16", 0.0, 100_000, 1, 0),
+        # Only the multiplier takes this exposure beyond float16's range.
+        ("float16", 1.0, 1_000, 100, 100_000),
+        # The stored value of 0.1 is 0.0999755859375. Rounding the product gives 1.
+        ("float16", 0.1, 10, 1, 0.999755859375),
+        # A narrow multiplier must not round the widened exposure back to float16.
+        ("float16", 0.25, 100_000, np.float16(1), 25_000),
+        # Both operands and the first product fit in float32. The final product does not.
+        ("float32", 2.0, 1e38, 2, 4e38),
+    ],
+)
+def test_update_risk_narrow_leaf(dtype, unit, quantity, multiplier, expected):
+    dates = pd.date_range("2024-01-01", periods=1)
+    prices = pd.DataFrame({"a": 1.0}, index=dates)
+    root = bt.Strategy("root", children=[bt.Security("a", multiplier=multiplier)])
+    root.setup(prices, unit_risk={"d": pd.DataFrame({"a": unit}, index=dates, dtype=dtype)})
+    root.adjust(max(1_000_000, 2 * abs(quantity) * float(multiplier)))
+    root.update(dates[0])
+    root.transact(quantity, "a")
+
+    with np.errstate(over="raise", invalid="raise"):
+        assert algos.UpdateRisk("d", history=2)(root)
+    assert root["a"].position == quantity
+    for node in (root, root["a"]):
+        assert float(node.risk["d"]) == pytest.approx(expected, rel=1e-12)
+        assert node.risks.loc[dates[0], "d"] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("initialized", [False, True])
+def test_update_risk_narrow_total(nested, initialized):
+    dates = pd.date_range("2024-01-01", periods=2)
+    prices = pd.DataFrame(1.0, index=dates, columns=["a", "b"])
+    unit_risk = pd.DataFrame([0.5, 1.0], index=dates, columns=["a"], dtype="float16")
+    unit_risk["b"] = unit_risk["a"]
+    children = [bt.Security("a"), bt.Security("b")]
+    root = bt.Strategy("root", children=[bt.Strategy("sleeve", children=children)] if nested else children)
+    root.setup(prices, unit_risk={"d": unit_risk})
+    root.adjust(100_000)
+    root.update(dates[0])
+    owner = root["sleeve"] if nested else root
+    owner.transact(40_000, "a")
+    owner.transact(40_000, "b")
+    algo = algos.UpdateRisk("d", history=3)
+    if initialized:
+        assert algo(root)
+    root.update(dates[1])
+
+    # Each leaf is representable, but 40,000 + 40,000 exceeds float16.
+    # Existing history must survive a wider total.
+    with np.errstate(over="raise", invalid="raise"):
+        assert algo(root)
+    for node, expected in [(owner["a"], 40_000), (owner["b"], 40_000), (owner, 80_000), (root, 80_000)]:
+        assert node.risk["d"] == expected
+        assert node.risks.loc[dates[1], "d"] == expected
+        if initialized:
+            assert node.risks.loc[dates[0], "d"] == expected / 2
+
+
+def test_update_risk_narrow_overflow_before_zero_multiplier():
+    dates = pd.date_range("2024-01-01", periods=1)
+    root = bt.Strategy("root", children=[bt.Security("a", multiplier=0)])
+    prices = pd.DataFrame({"a": 1.0}, index=dates)
+    root.setup(prices, unit_risk={"d": pd.DataFrame({"a": 2.0}, index=dates, dtype="float16")})
+    root.adjust(1_000)
+    root.update(dates[0])
+    root.transact(1e308, "a")
+
+    # The first product exceeds even float64. A subsequent zero multiplier
+    # must not hide that failure or publish NaN in place of risk.
+    with pytest.raises(FloatingPointError, match="overflow"):
+        algos.UpdateRisk("d", history=2)(root)
+    assert root["a"].position == 1e308
+    for node in (root, root["a"]):
+        assert not hasattr(node, "risk")
+        assert not hasattr(node, "risks")
+
+
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("initialized", [False, True])
 @pytest.mark.parametrize("failure", ["inf", "-inf", "product", "multiplier", "aggregate"])

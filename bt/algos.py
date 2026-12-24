@@ -3102,6 +3102,9 @@ class UpdateRisk(Algo):
             else:
                 if not pd.isna(unit_risk) and math.isinf(unit_risk):
                     raise ValueError(f"Infinite unit risk for {target.name} in {self.measure}")
+                # Keep narrow table cells from rounding positions or child totals.
+                if type(unit_risk) in (np.float16, np.float32):
+                    unit_risk = np.float64(unit_risk)
                 risk = unit_risk * target.position * target.multiplier
         else:
             risk = 0.0
