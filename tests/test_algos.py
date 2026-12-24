@@ -5535,6 +5535,28 @@ def test_roll_positions_after_date_retries_pending_close_without_reentry():
     assert strategy["c"].position == 2
 
 
+def test_roll_positions_after_date_keeps_pending_roll_in_its_schedule():
+    dates = pd.date_range("2026-01-01", periods=3)
+    strategy = bt.Strategy("roll", children=[bt.Security("a"), bt.Security("b")])
+    primary = pd.DataFrame({"date": dates[1], "target": ["b", "c"], "factor": [1.0, 1.0]}, index=["a", "b"])
+    secondary = pd.DataFrame({"date": dates[1], "target": ["d"], "factor": [1.0]}, index=["b"])
+    prices = pd.DataFrame(100.0, index=dates, columns=["a", "b", "c", "d"])
+    strategy.setup(prices, primary=primary, secondary=secondary)
+    strategy.update(dates[0])
+    strategy.transact(2, "a")
+    algo = algos.RollPositionsAfterDates("primary")
+    strategy.update(dates[1])
+    algo(strategy)
+    strategy.update(dates[2])
+
+    assert algos.RollPositionsAfterDates("secondary")(strategy)
+    assert strategy["b"].position == 2
+    assert "d" not in strategy.children
+    assert algo(strategy)
+    assert strategy["b"].position == 0
+    assert strategy["c"].position == 2
+
+
 @pytest.fixture(params=[(bt.Strategy, bt.Security), (bt.FixedIncomeStrategy, bt.FixedIncomeSecurity)], ids=["equity", "fixed-income"])
 def roll_strategy(request):
     strategy_type, security_type = request.param

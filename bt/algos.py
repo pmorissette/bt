@@ -2750,7 +2750,7 @@ class RollPositionsAfterDates(Algo):
     def __call__(self, target):
         roll_data = target.get_data(self.roll_data)
         rolled = target.perm.get("rolled", set())
-        pending = target.perm.get("_pending_rolls", set())
+        pending = target.perm.get("_pending_rolls", {}).get(self.roll_data, set())
         transactions = {}
         received_from_other = set()
         # Find securities that are candidate for roll
@@ -2837,7 +2837,7 @@ class RollPositionsAfterDates(Algo):
                     visited.add(current)
                     current = roll_targets[current]
                 if current not in visited:
-                    target.perm.setdefault("_pending_rolls", set()).add(name)
+                    target.perm.setdefault("_pending_rolls", {}).setdefault(self.roll_data, set()).add(name)
 
         # Now update
         target.root.update(target.now)
