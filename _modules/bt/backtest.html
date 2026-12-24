@@ -1423,7 +1423,7 @@ window.runMermaid = runMermaid;</script>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Plots the distribution of a given statistic. The histogram</span>
 <span class="sd">        represents the distribution of the random strategies' statistic</span>
-<span class="sd">        and the vertical line is the value of the benchmarked strategy's</span>
+<span class="sd">        and the line across the bars marks the benchmarked strategy's</span>
 <span class="sd">        statistic.</span>
 
 <span class="sd">        This helps you determine if your strategy is statistically 'better'</span>
@@ -1459,13 +1459,27 @@ window.runMermaid = runMermaid;</script>
         <span class="n">distinct_count</span> <span class="o">=</span> <span class="n">ser</span><span class="o">.</span><span class="n">nunique</span><span class="p">()</span>
         <span class="n">cumulative</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"cumulative"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">distinct_count</span>
         <span class="n">horizontal</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"orientation"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"horizontal"</span>
-        <span class="n">marker</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">axhline</span> <span class="k">if</span> <span class="n">cumulative</span> <span class="ow">and</span> <span class="n">horizontal</span> <span class="k">else</span> <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span>
+        <span class="n">marker</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">axhline</span> <span class="k">if</span> <span class="n">horizontal</span> <span class="k">else</span> <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span>
         <span class="n">marker</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">b_stats</span><span class="p">[</span><span class="n">statistic</span><span class="p">],</span> <span class="n">linewidth</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"r"</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">cumulative</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">horizontal</span><span class="p">:</span>
                 <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"Cumulative probability"</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"Cumulative probability"</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">horizontal</span><span class="p">:</span>
+            <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"Density"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">distinct_count</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="c1"># pandas draws KDEs vertically. Keep the histogram's data limits</span>
+                <span class="c1"># and extend them with the curve in its final orientation.</span>
+                <span class="n">limits</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">dataLim</span><span class="o">.</span><span class="n">frozen</span><span class="p">()</span>
+                <span class="n">ylabel</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">get_ylabel</span><span class="p">()</span>
+                <span class="n">ser</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="s2">"kde"</span><span class="p">,</span> <span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">)</span>
+                <span class="n">line</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">lines</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+                <span class="n">line</span><span class="o">.</span><span class="n">set_data</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">get_ydata</span><span class="p">(),</span> <span class="n">line</span><span class="o">.</span><span class="n">get_xdata</span><span class="p">())</span>
+                <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="n">ylabel</span><span class="p">)</span>
+                <span class="n">ax</span><span class="o">.</span><span class="n">dataLim</span> <span class="o">=</span> <span class="n">limits</span>
+                <span class="n">ax</span><span class="o">.</span><span class="n">update_datalim</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">get_xydata</span><span class="p">())</span>
+                <span class="n">ax</span><span class="o">.</span><span class="n">autoscale_view</span><span class="p">()</span>
         <span class="c1"># Singleton/constant samples have no KDE; leave empty-sample handling to pandas.</span>
         <span class="k">elif</span> <span class="n">distinct_count</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
             <span class="n">ser</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="s2">"kde"</span><span class="p">,</span> <span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">)</span></div>
