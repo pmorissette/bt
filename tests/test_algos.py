@@ -2528,7 +2528,14 @@ def test_weigh_target_preserves_precision_and_row_metadata(dtype, values, expect
     pd.testing.assert_frame_equal(targets, original)
 
 
-def test_target_vol_reads_replacement_weights_during_scaling():
+@pytest.mark.parametrize(
+    "target, expected",
+    [
+        (0.1, 0.1),
+        ({"a": np.float16(0.1), "b": np.float32(0.1)}, 0.10000000149011612),
+    ],
+)
+def test_target_vol_reads_replacement_weights_during_scaling(target, expected):
     dates = pd.date_range("2024-01-01", periods=4)
     prices = pd.DataFrame({"a": [100.0, 110.0, 110.0, 121.0], "b": [100.0, 110.0, 110.0, 121.0]}, index=dates)
     strategy = bt.Strategy("s")
@@ -2540,8 +2547,9 @@ def test_target_vol_reads_replacement_weights_during_scaling():
             strategy.temp["weights"] = {key: value, "b": 0.75}
 
     strategy.temp["weights"] = ReplacingWeights(a=0.5, b=0.5)
-    assert algos.TargetVol(0.1, lookback=pd.DateOffset(days=3))(strategy)
-    assert strategy.temp["weights"]["b"] == pytest.approx(0.75 * 0.1 / np.sqrt(0.84))
+    assert algos.TargetVol(target, lookback=pd.DateOffset(days=3))(strategy)
+    # The first write replaces b's weight. Use the represented target with that new weight.
+    assert strategy.temp["weights"]["b"] == pytest.approx(0.75 * expected / np.sqrt(0.84), rel=1e-12)
 
 
 @pytest.mark.parametrize("dtype", ["bool", "boolean"])
@@ -4324,6 +4332,66 @@ def test_TargetVol_native_series_reaches_rebalance(target):
     covariance = np.array([[0.024, 0.0064], [0.0064, 0.00224]])
     assert np.sqrt(252 * expected @ covariance @ expected) == pytest.approx(0.1)
     assert backtest.strategy.value == pytest.approx(1000.0)
+
+
+@pytest.mark.parametrize("target", [np.float16(0.1), {"a": np.float16(0.1)}, pd.Series({"a": np.float16(0.1)})])
+def test_TargetVol_mapped_precision_reaches_rebalance(target):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0, 108.9]}, index=dates)
+    strategy = bt.Strategy(
+        "s",
+        [
+            algos.RunOnDate(dates[3]),
+            algos.WeighSpecified(a=0.7),
+            algos.TargetVol(target, annualization_factor=1),
+            algos.Rebalance(),
+        ],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=1_000_000, progress_bar=False)
+    backtest.run()
+
+    # Sample volatility is 0.1. The represented target 0.0999755859375 gives
+    # weight 0.999755859375, enough for 10,098 whole shares at 99 each.
+    assert backtest.positions.loc[dates[3], "a"] == 10_098
+    assert backtest.strategy.capital == 298
+    assert backtest.strategy.value == pytest.approx(1_099_970.2)
+
+
+@pytest.mark.parametrize("method, variance", [("standard", 0.01), ("ledoit-wolf", 0.02 / 3)])
+@pytest.mark.parametrize("weight, target", [(0.7, np.float32(0.1)), (70_000, np.float16(0.1))])
+def test_TargetVol_mapped_precision_before_division(method, variance, weight, target):
+    dates = pd.date_range("2024-01-01", periods=4)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0]}, index=dates))
+    strategy.update(dates[-1])
+    weights = {"a": weight}
+    strategy.temp["weights"] = weights
+    algo = algos.TargetVol({"a": target}, annualization_factor=1, covar_method=method)
+
+    # The returns +0.1, -0.1, 0 give sample and population variances above.
+    # A narrow product can round the ordinary weight or overflow on the integer.
+    with np.errstate(over="raise", invalid="raise"):
+        assert algo(strategy)
+    assert strategy.temp["weights"] is weights
+    assert weights["a"] == pytest.approx(float(target) / np.sqrt(variance), rel=1e-12)
+
+
+def test_TargetVol_preserves_mixed_numpy_precision():
+    dates = pd.date_range("2024-01-01", periods=4)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0], "b": 100.0}, index=dates))
+    strategy.update(dates[-1])
+    weight = np.float16(0.7)
+    weights = {"a": weight, "b": 0.0}
+    strategy.temp["weights"] = weights
+    target = np.float32(0.1)
+
+    # Two NumPy operands already give a float32 product. Unboxing just the
+    # target would narrow that product to float16 under NumPy 2.
+    assert algos.TargetVol({"a": target}, annualization_factor=1)(strategy)
+    expected = float(np.float32(float(weight) * float(target))) / (float(weight) * 0.1)
+    assert weights["a"] == pytest.approx(expected, rel=1e-12)
+    assert weights["b"] == 0.0
 
 
 @pytest.mark.parametrize("dtype", [float, bool])

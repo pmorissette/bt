@@ -1845,7 +1845,12 @@ class TargetVol(Algo):
 
         for k in selected:
             if k in target_volatility:
-                target.temp["weights"][k] = target.temp["weights"][k] * target_volatility[k] / vol
+                weight = target.temp["weights"][k]
+                value = target_volatility[k]
+                # NumPy 2 can narrow a Python weight to the target's precision.
+                if type(value) in (np.float16, np.float32) and type(weight) in (float, int):
+                    value = value.item()
+                target.temp["weights"][k] = weight * value / vol
 
         return True
 
