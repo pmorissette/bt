@@ -2740,6 +2740,11 @@ class RollPositionsAfterDates(Algo):
     newly added for that close is removed. Other effects are not undone,
     and a partially executed roll is not guaranteed to be safe to retry.
 
+    A position received by a security whose roll date has passed can roll
+    onward on the next call. Matured securities remain excluded by
+    ``SelectActive`` while waiting to roll. Cyclic chains and self-rolls
+    stop after the initial transfers.
+
     Sets:
         * target.perm['rolled'] : to keep track of which securities have already rolled
     """
@@ -2751,9 +2756,15 @@ class RollPositionsAfterDates(Algo):
     def __call__(self, target):
         roll_data = target.get_data(self.roll_data)
         rolled = target.perm.get("rolled", set())
+        pending = target.perm.get("_pending_rolls", {}).get(self.roll_data, set())
         transactions = {}
+        received_from_other = set()
         # Find securities that are candidate for roll
-        sec_names = [sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in roll_data.index and sec_name not in rolled]
+        sec_names = [
+            sec_name
+            for sec_name, sec in target.children.items()
+            if isinstance(sec, SecurityBase) and sec_name in roll_data.index and (sec_name not in rolled or sec_name in pending)
+        ]
         sec_names += [sec_name for sec_name in _untraded_securities(target, roll_data.index) if sec_name not in rolled]
 
         # Build and validate the complete due transaction plan before mutation.
@@ -2770,7 +2781,8 @@ class RollPositionsAfterDates(Algo):
 
             with np.errstate(over="raise", invalid="raise"):
                 try:
-                    new_quantity = float(factor * target[sec_name].position)
+                    contribution = float(factor * target[sec_name].position)
+                    new_quantity = contribution
                     new_sec = sec_fields["target"]
                     if new_sec in transactions:
                         new_quantity += transactions[new_sec]
@@ -2778,6 +2790,8 @@ class RollPositionsAfterDates(Algo):
                     raise ValueError("Roll factors and resulting quantities must be finite") from exc
             if not np.isfinite(new_quantity):
                 raise ValueError("Roll factors and resulting quantities must be finite")
+            if new_sec != sec_name and contribution != 0:
+                received_from_other.add(new_sec)
             transactions[new_sec] = new_quantity
 
         # Due sources are closed before transfers; other destinations retain their positions.
@@ -2792,10 +2806,10 @@ class RollPositionsAfterDates(Algo):
         # Apply the validated plan only after every due row has succeeded.
         for sec_name in due_rolls.index:
             rolled = target.perm["rolled"]
+            was_pending = sec_name in pending
+            pending.discard(sec_name)
             if sec_name not in target.children:
-                # A destination receiving a position below must roll on a later call.
-                if is_zero(transactions.get(sec_name, 0.0)):
-                    rolled.add(sec_name)
+                rolled.add(sec_name)
                 continue
             security = target[sec_name]
             position = security.position
@@ -2806,13 +2820,30 @@ class RollPositionsAfterDates(Algo):
                 target.close(sec_name, update=False)
             except Exception:
                 # Do not clear a completed recursive roll or infer rollback after a trade.
-                if not already_rolled and position != 0 and security.position == position:
-                    rolled.discard(sec_name)
+                if position != 0 and security.position == position:
+                    if not already_rolled:
+                        rolled.discard(sec_name)
+                    if was_pending:
+                        pending.add(sec_name)
                 raise
 
         # Do all the new transactions at the end, to do any necessary aggregations first
         for new_sec, quantity in transactions.items():
             target.transact(quantity, new_sec, update=False)
+
+        # Keep expired securities inactive even when a position must roll onward.
+        destinations = [name for name in received_from_other if name in target.perm["rolled"] and name in roll_data.index and not is_zero(transactions[name])]
+        if destinations:
+            roll_targets = roll_data["target"].to_dict()
+            for name in destinations:
+                visited = {name}
+                current = roll_targets[name]
+                # A self-roll ends a chain. Other cycles would restart it.
+                while current in roll_targets and roll_targets[current] != current and current not in visited:
+                    visited.add(current)
+                    current = roll_targets[current]
+                if current not in visited:
+                    target.perm.setdefault("_pending_rolls", {}).setdefault(self.roll_data, set()).add(name)
 
         # Now update
         target.root.update(target.now)
