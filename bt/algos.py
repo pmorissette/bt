@@ -2746,6 +2746,7 @@ class RollPositionsAfterDates(Algo):
         roll_data = target.get_data(self.roll_data)
         rolled = target.perm.get("rolled", set())
         transactions = {}
+        received_from_other = set()
         # Find securities that are candidate for roll
         sec_names = [sec_name for sec_name, sec in target.children.items() if isinstance(sec, SecurityBase) and sec_name in roll_data.index and sec_name not in rolled]
         sec_names += [sec_name for sec_name in _untraded_securities(target, roll_data.index) if sec_name not in rolled]
@@ -2764,7 +2765,8 @@ class RollPositionsAfterDates(Algo):
 
             with np.errstate(over="raise", invalid="raise"):
                 try:
-                    new_quantity = float(factor * target[sec_name].position)
+                    contribution = float(factor * target[sec_name].position)
+                    new_quantity = contribution
                     new_sec = sec_fields["target"]
                     if new_sec in transactions:
                         new_quantity += transactions[new_sec]
@@ -2772,6 +2774,8 @@ class RollPositionsAfterDates(Algo):
                     raise ValueError("Roll factors and resulting quantities must be finite") from exc
             if not np.isfinite(new_quantity):
                 raise ValueError("Roll factors and resulting quantities must be finite")
+            if new_sec != sec_name and not is_zero(contribution):
+                received_from_other.add(new_sec)
             transactions[new_sec] = new_quantity
 
         # Due sources are closed before transfers; other destinations retain their positions.
@@ -2807,6 +2811,14 @@ class RollPositionsAfterDates(Algo):
         # Do all the new transactions at the end, to do any necessary aggregations first
         for new_sec, quantity in transactions.items():
             target.transact(quantity, new_sec, update=False)
+
+        # A due security that just received a position from another source must
+        # roll that position on a later call, whether it was declared as a
+        # child or added lazily. Its marker stayed visible during the closes
+        # and transfers above so recursive callbacks could not re-roll it.
+        for sec_name in due_rolls.index:
+            if sec_name in received_from_other and not is_zero(transactions.get(sec_name, 0.0)):
+                target.perm["rolled"].discard(sec_name)
 
         # Now update
         target.root.update(target.now)

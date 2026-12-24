@@ -5239,6 +5239,13 @@ def test_roll_positions_after_date():
     assert c1.position == 200  # From c2
     assert c2.position == 0
     assert c3.position == 100 + 50
+    # c1 received c2's position after its own roll date, so it is not marked
+    # rolled yet: the received position rolls onward on the next call.
+    assert s.perm["rolled"] == set(["c2"])
+
+    algo(s)
+    assert c1.position == 0
+    assert c3.position == 100 + 50 + 100
     assert s.perm["rolled"] == set(["c1", "c2"])
 
 
@@ -5413,6 +5420,37 @@ def test_roll_positions_after_date_rolls_on_a_lazily_added_target():
     algo(s)
     assert s["c2"].position == 0
     assert s["c3"].position == 100
+    assert s.perm["rolled"] == {"c1", "c2"}
+
+
+@pytest.mark.parametrize("held", [0, 50])
+def test_roll_positions_after_date_rolls_on_a_declared_target(held):
+    # Same chain as the lazily added target above, but c2 is declared as a
+    # normal child. Declaration style must not strand the received position
+    # in the expired intermediate security.
+    s = bt.Strategy("s", children=[bt.Security("c1"), bt.Security("c2"), bt.Security("c3", lazy_add=True)])
+    dts = pd.date_range("2010-01-01", periods=3)
+    data = pd.DataFrame(index=dts, columns=["c1", "c2", "c3"], data=100)
+    roll = pd.DataFrame({"date": [dts[0], dts[0]], "target": ["c2", "c3"], "factor": [1.0, 1.0]}, index=["c1", "c2"])
+
+    algo = algos.RollPositionsAfterDates("roll")
+    s.setup(data, roll=roll)
+    s.update(dts[0])
+    s.transact(100, "c1")
+    if held:
+        s.transact(held, "c2")
+
+    s.update(dts[1])
+    algo(s)
+    assert s["c1"].position == 0
+    assert s["c2"].position == 100
+    assert s["c3"].position == held
+    assert s.perm["rolled"] == {"c1"}
+
+    s.update(dts[2])
+    algo(s)
+    assert s["c2"].position == 0
+    assert s["c3"].position == 100 + held
     assert s.perm["rolled"] == {"c1", "c2"}
 
 
@@ -5667,7 +5705,9 @@ def test_roll_positions_after_date_allows_finite_destination_positions(destinati
     assert strategy["old"].position == 0
     assert strategy["new"].position == (1e308 if destination_due else 0.0)
     assert strategy.value == 0
-    assert strategy.perm["rolled"] == ({"old", "new"} if destination_due else {"old"})
+    # A due destination that received a position rolls it on a later call,
+    # so only the source is marked rolled after this call.
+    assert strategy.perm["rolled"] == {"old"}
 
 
 def test_replay_transactions():
