@@ -2781,7 +2781,9 @@ class RollPositionsAfterDates(Algo):
 
             with np.errstate(over="raise", invalid="raise"):
                 try:
-                    contribution = float(factor * target[sec_name].position)
+                    # A split can leave the position in a narrow dtype too.
+                    position = _promote_narrow_float(target[sec_name].position)
+                    contribution = float(_promote_narrow_float(factor) * position)
                     new_quantity = contribution
                     new_sec = sec_fields["target"]
                     if new_sec in transactions:
