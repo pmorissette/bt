@@ -5792,6 +5792,80 @@ def test_roll_positions_after_date_preserves_markers_after_custom_close(roll_str
     assert "new" not in strategy.children
 
 
+@pytest.mark.parametrize(
+    ("factor", "position", "expected"),
+    [
+        (np.float16(0.25), 100_000, 25_000),
+        (np.float16(0.25), 2049, 512.25),
+        (np.float32(0.25), 2**24 + 1, 4_194_304.25),
+    ],
+)
+@pytest.mark.parametrize("zero_dimensional", [False, True])
+def test_roll_positions_after_date_preserves_boxed_factor_products(factor, position, expected, zero_dimensional):
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"old": 1.0, "new": [1.0, 1.0, 1.25]}, index=dates)
+    # An object column retains the NumPy scalar. Narrowing the position first
+    # would overflow in the first case and round away one unit in the others.
+    if zero_dimensional:
+        factor = np.array(factor)
+    roll = pd.DataFrame(
+        {"date": [dates[1]], "target": ["new"], "factor": np.array([factor], dtype=object)},
+        index=["old"],
+    )
+    strategy = bt.Strategy("s", children=[bt.Security("old"), bt.Security("new")])
+    strategy.setup(prices, roll=roll)
+    capital = 5 * position
+    strategy.adjust(capital)
+    strategy.update(dates[0])
+    strategy.transact(position, "old")
+    strategy.update(dates[1])
+
+    assert algos.RollPositionsAfterDates("roll")(strategy)
+    assert strategy["old"].position == 0
+    assert strategy["new"].position == expected
+    assert strategy.capital == capital - expected
+    assert strategy.perm["rolled"] == {"old"}
+    strategy.update(dates[2])
+    assert strategy.value == capital + expected * 0.25
+
+
+@pytest.mark.parametrize(
+    ("dtype", "shares", "expected"),
+    [(np.float16, 1001, 1501.5), (np.float32, 2**23 + 1, 12_582_913.5)],
+)
+@pytest.mark.parametrize("boxed", [False, True])
+def test_roll_positions_after_date_preserves_split_position_products(dtype, shares, expected, boxed):
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"old": [2.0, 1.0, 1.0], "new": [1.0, 1.0, 1.25]}, index=dates)
+    # The split doubles the holding exactly. Its narrow dtype can still round
+    # away half a unit on the roll, even with an ordinary Python factor.
+    splits = pd.DataFrame({"old": [2.0]}, index=dates[1:2], dtype=dtype)
+    factor = dtype(0.75) if boxed else 0.75
+    roll = pd.DataFrame(
+        {"date": [dates[1]], "target": ["new"], "factor": np.array([factor], dtype=object)},
+        index=["old"],
+    )
+    transfer = algos.RollPositionsAfterDates("roll")
+    strategy = bt.Strategy(
+        "s", [algos.CorporateActions(pd.DataFrame(), splits), transfer], children=[bt.Security("old"), bt.Security("new")]
+    )
+    strategy.setup(prices, roll=roll)
+    capital = 5 * shares
+    strategy.adjust(capital)
+    strategy.update(dates[0])
+    strategy.transact(shares, "old")
+    strategy.update(dates[1])
+    assert strategy["old"].position == 2 * shares
+
+    assert transfer(strategy)
+    assert strategy["old"].position == 0
+    assert strategy["new"].position == expected
+    assert strategy.capital == capital - expected
+    assert strategy.perm["rolled"] == {"old"}
+    strategy.update(dates[2])
+    assert strategy.value == capital + expected * 0.25
+
+
 def test_roll_positions_after_date_aggregates_finite_factors():
     dates = pd.date_range("2010-01-01", periods=2)
     data = pd.DataFrame(100.0, index=dates, columns=["old_a", "old_b", "new"])
