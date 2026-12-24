@@ -1495,11 +1495,14 @@ def test_random_benchmark_histogram_completed_result_axes(grouped):
         (True, "horizontal", [103.0, 112.0, 128.0], [1 / 3, 2 / 3, 1]),
         (-1, "horizontal", [103.0, 112.0, 128.0], [1, 2 / 3, 1 / 3]),
         (False, "vertical", [103.0, 112.0, 128.0], [20 / 3, 20 / 9, 5 / 3]),
+        (False, "horizontal", [103.0, 112.0, 128.0], [20 / 3, 20 / 9, 5 / 3]),
+        (False, "horizontal", [112.0, 112.0, 112.0], [0, 1 / 0.15, 0]),
         (True, "vertical", [112.0, 112.0, 112.0], [0, 1, 1]),
     ],
 )
-def test_random_benchmark_histogram_cumulative_units(cumulative, orientation, end_prices, expected_bars):
+def test_random_benchmark_histogram_units(cumulative, orientation, end_prices, expected_bars):
     from matplotlib import pyplot as plt
+    from scipy.stats import gaussian_kde
 
     plt.switch_backend("Agg")
     dates = pd.date_range("2024-01-01", periods=2)
@@ -1537,7 +1540,17 @@ def test_random_benchmark_histogram_cumulative_units(cumulative, orientation, en
             np.testing.assert_allclose(ax.lines[0].get_xdata(), [0.18, 0.18])
         np.testing.assert_allclose(bars, expected_bars)
         assert label == ("Cumulative probability" if cumulative else "Density")
-        assert len(ax.lines) == (1 if cumulative else 2)
+        has_kde = not cumulative and len(set(end_prices)) > 1
+        assert len(ax.lines) == (2 if has_kde else 1)
+        if has_kde and orientation == "horizontal":
+            # The curve's x values are densities at the returns on y. A
+            # vertical overlay would also stretch the return axis to the KDE peak.
+            density, returns = ax.lines[1].get_data()
+            np.testing.assert_allclose(density, gaussian_kde([0.03, 0.12, 0.28])(returns))
+            assert returns.min() < 0.03 and returns.max() > 0.28
+            assert ax.get_ylim()[0] <= returns.min() and returns.max() <= ax.get_ylim()[1] < 1
+            assert ax.get_xlim()[1] >= max(expected_bars)
+            assert ax.get_ylabel() == ""
     finally:
         plt.close("all")
 
