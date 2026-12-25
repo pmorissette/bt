@@ -3079,6 +3079,86 @@ def test_set_stat_reads_naive_dates_in_backtest_timezone(price_tz, stat_tz):
     assert s.temp["stat"].tolist() == [2.0, 5.0]
 
 
+@pytest.mark.parametrize("tz", [None, "America/New_York"])
+@pytest.mark.parametrize("lag", [1, 2, 3])
+def test_set_stat_lag_on_a_weekend_uses_the_last_bar_before_it(lag, tz):
+    dates = pd.bdate_range("2024-05-30", "2024-06-04", tz=tz)  # Thursday to Tuesday
+    data = pd.DataFrame(100.0, index=dates, columns=["c1", "c2"])
+    stat = pd.DataFrame({"c1": [1.0, 2.0, 3.0, 4.0], "c2": [5.0, 6.0, 7.0, 8.0]}, index=dates)
+    s = bt.Strategy("s")
+    s.setup(data, stat=stat)
+    s.update(dates[2])
+
+    # Monday less one, two or three days is Sunday, Saturday or Friday.
+    assert algos.SetStat("stat", lag=pd.DateOffset(days=lag))(s)
+    assert s.temp["stat"].tolist() == [2.0, 6.0]
+
+
+def test_set_stat_lag_keeps_stopping_without_a_stat():
+    dates = pd.bdate_range("2024-05-30", "2024-06-04")
+    data = pd.DataFrame(100.0, index=dates, columns=["c1", "c2"])
+    stat = pd.DataFrame({"c1": [1.0, 3.0], "c2": [5.0, 7.0]}, index=dates[[0, 2]])
+    s = bt.Strategy("s")
+    s.setup(data, stat=stat)
+
+    # No bar on or before Wednesday.
+    s.update(dates[0])
+    assert not algos.SetStat("stat", lag=pd.DateOffset(days=1))(s)
+    # Friday is the last bar before the weekend, and the table has no stat for it.
+    s.update(dates[2])
+    assert not algos.SetStat("stat", lag=pd.DateOffset(days=1))(s)
+    assert "stat" not in s.temp
+
+
+def test_set_stat_lag_prefers_the_stat_of_a_day_without_a_bar():
+    dates = pd.bdate_range("2024-05-30", "2024-06-04")
+    data = pd.DataFrame(100.0, index=dates, columns=["c1"])
+    calendar_days = pd.date_range("2024-05-30", "2024-06-04")
+    stat = pd.DataFrame({"c1": np.arange(6.0)}, index=calendar_days)
+    s = bt.Strategy("s")
+    s.setup(data, stat=stat)
+    s.update(dates[2])
+
+    assert algos.SetStat("stat", lag=pd.DateOffset(days=1))(s)
+    assert s.temp["stat"].tolist() == [3.0]
+
+
+def test_set_stat_forward_offset_keeps_stopping_without_a_stat():
+    dates = pd.bdate_range("2024-05-30", "2024-06-04")
+    data = pd.DataFrame({"c1": 100.0}, index=dates)
+    stat = pd.DataFrame({"c1": [1.0]}, index=dates[1:2])
+    strategy = bt.Strategy("s")
+    strategy.setup(data, stat=stat)
+    strategy.update(dates[1])
+
+    assert not algos.SetStat("stat", lag=pd.DateOffset(days=-1))(strategy)
+    assert "stat" not in strategy.temp
+
+
+def test_set_stat_lag_rebalances_in_months_that_start_on_a_monday():
+    dates = pd.bdate_range("2024-05-01", "2024-07-31")
+    data = pd.DataFrame(100.0, index=dates, columns=["c1", "c2"])
+    # c1 ranks first until May 30, c2 from May 31.
+    stat = pd.DataFrame({"c1": 1.0, "c2": 0.0}, index=dates)
+    stat.loc["2024-05-31":, "c2"] = 2.0
+    s = bt.Strategy(
+        "s",
+        [
+            algos.RunMonthly(),
+            algos.SetStat("stat", lag=pd.DateOffset(days=1)),
+            algos.SelectN(1),
+            algos.WeighEqually(),
+            algos.Rebalance(),
+        ],
+    )
+    backtest = bt.Backtest(s, data, initial_capital=1000.0, additional_data={"stat": stat})
+    backtest.run()
+
+    # June 3 is a Monday, so the lagged date is a Sunday. July 1 keeps the same holding.
+    trades = backtest.strategy.get_transactions()["quantity"]
+    assert trades.to_dict() == {(pd.Timestamp("2024-06-03"), "c2"): 10.0}
+
+
 def test_stat_total_return():
     algo = algos.StatTotalReturn(lookback=pd.DateOffset(days=3))
 
