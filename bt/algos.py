@@ -464,10 +464,22 @@ class RunIfOutOfBounds(Algo):
     ``notional_value``, current weights are measured against that base, as in
     Rebalance; run SetNotional first.
 
-    A strategy where rebalancing is performed quarterly or whenever any
-    security's weight deviates by more than 20% could be implemented by:
+    Rebalance quarterly or when a security's weight deviates from its target
+    by more than 20%::
 
-        Or([runQuarterlyAlgo,runIfOutOfBoundsAlgo(0.2)])
+        bt.Strategy(
+            "quarterly_or_20pct",
+            [
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Or([bt.algos.RunQuarterly(), bt.algos.RunIfOutOfBounds(0.2)]),
+                bt.algos.Rebalance(),
+            ],
+        )
+
+    Set the target weights before this algo. The strategy clears them at the
+    start of each bar. Placing the gate before the weighting step makes it
+    return True on every bar, regardless of tolerance.
 
     Args:
         * tolerance (float): Allowed deviation of each security weight.
