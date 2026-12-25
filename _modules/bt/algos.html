@@ -973,10 +973,22 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    ``notional_value``, current weights are measured against that base, as in</span>
 <span class="sd">    Rebalance; run SetNotional first.</span>
 
-<span class="sd">    A strategy where rebalancing is performed quarterly or whenever any</span>
-<span class="sd">    security's weight deviates by more than 20% could be implemented by:</span>
+<span class="sd">    Rebalance quarterly or when a security's weight deviates from its target</span>
+<span class="sd">    by more than 20%::</span>
 
-<span class="sd">        Or([runQuarterlyAlgo,runIfOutOfBoundsAlgo(0.2)])</span>
+<span class="sd">        bt.Strategy(</span>
+<span class="sd">            "quarterly_or_20pct",</span>
+<span class="sd">            [</span>
+<span class="sd">                bt.algos.SelectAll(),</span>
+<span class="sd">                bt.algos.WeighEqually(),</span>
+<span class="sd">                bt.algos.Or([bt.algos.RunQuarterly(), bt.algos.RunIfOutOfBounds(0.2)]),</span>
+<span class="sd">                bt.algos.Rebalance(),</span>
+<span class="sd">            ],</span>
+<span class="sd">        )</span>
+
+<span class="sd">    Set the target weights before this algo. The strategy clears them at the</span>
+<span class="sd">    start of each bar. Placing the gate before the weighting step makes it</span>
+<span class="sd">    return True on every bar, regardless of tolerance.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * tolerance (float): Allowed deviation of each security weight.</span>
@@ -1574,7 +1586,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">          This is the preferred way of using the algo. Naive dates are read</span>
 <span class="sd">          in the time zone of tz-aware price data.</span>
 <span class="sd">        * lag (DateOffset): Lag interval. The stat used today is the one calculated</span>
-<span class="sd">          at today - lag</span>
+<span class="sd">          at today - lag. If a lagged date before today has no row, use the stat</span>
+<span class="sd">          from the last bar on or before that date, if present. For example, a</span>
+<span class="sd">          one-day lag on a Monday reads Friday's stat.</span>
 <span class="sd">    Sets:</span>
 <span class="sd">        * stat</span>
 <span class="sd">    """</span>
@@ -1597,6 +1611,12 @@ window.runMermaid = runMermaid;</script>
 
         <span class="n">t0</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lag</span>
         <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">stat</span><span class="p">,</span> <span class="n">t0</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">t0</span> <span class="o">&lt;</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">:</span>
+            <span class="c1"># A lag can lead to a day without trading. Use the last bar before it, where</span>
+            <span class="c1"># the price windows of the other lagged Algos end too.</span>
+            <span class="n">bars</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[:</span><span class="n">t0</span><span class="p">]</span><span class="o">.</span><span class="n">index</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">bars</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">stat</span><span class="p">,</span> <span class="n">bars</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">False</span>
 

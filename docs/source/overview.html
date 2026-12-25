@@ -754,11 +754,22 @@ A zero-value ordinary strategy is within its cash target only when its
 capital is also zero. For fixed-income strategies given a positive
 <code class="docutils literal notranslate"><span class="pre">notional_value</span></code>, current weights are measured against that base, as in
 Rebalance; run SetNotional first.</p>
-<p>A strategy where rebalancing is performed quarterly or whenever any
-security’s weight deviates by more than 20% could be implemented by:</p>
-<blockquote>
-<div><p>Or([runQuarterlyAlgo,runIfOutOfBoundsAlgo(0.2)])</p>
-</div></blockquote>
+<p>Rebalance quarterly or when a security’s weight deviates from its target
+by more than 20%:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span>
+    <span class="s2">"quarterly_or_20pct"</span><span class="p">,</span>
+    <span class="p">[</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectAll</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighEqually</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Or</span><span class="p">([</span><span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunQuarterly</span><span class="p">(),</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunIfOutOfBounds</span><span class="p">(</span><span class="mf">0.2</span><span class="p">)]),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">(),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Set the target weights before this algo. The strategy clears them at the
+start of each bar. Placing the gate before the weighting step makes it
+return True on every bar, regardless of tolerance.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>tolerance</strong> (<em>*</em>) – Allowed deviation of each security weight.</p>
@@ -1291,7 +1302,9 @@ If a string is passed, frame is accessed using target.get_data
 This is the preferred way of using the algo. Naive dates are read
 in the time zone of tz-aware price data.</p></li>
 <li><p><strong>lag</strong> (<em>*</em>) – Lag interval. The stat used today is the one calculated
-at today - lag</p></li>
+at today - lag. If a lagged date before today has no row, use the stat
+from the last bar on or before that date, if present. For example, a
+one-day lag on a Monday reads Friday’s stat.</p></li>
 </ul>
 </dd>
 </dl>
