@@ -1032,8 +1032,9 @@ class SetStat(Algo):
           This is the preferred way of using the algo. Naive dates are read
           in the time zone of tz-aware price data.
         * lag (DateOffset): Lag interval. The stat used today is the one calculated
-          at today - lag. If the table has no row for that date, the last bar on or
-          before it is used, so a one-day lag on a Monday reads Friday's stat.
+          at today - lag. If a lagged date before today has no row, use the stat
+          from the last bar on or before that date, if present. For example, a
+          one-day lag on a Monday reads Friday's stat.
     Sets:
         * stat
     """
@@ -1056,7 +1057,7 @@ class SetStat(Algo):
 
         t0 = target.now - self.lag
         date = _table_date(stat, t0)
-        if date is None:
+        if date is None and t0 < target.now:
             # A lag can lead to a day without trading. Use the last bar before it, where
             # the price windows of the other lagged Algos end too.
             bars = target.universe.loc[:t0].index

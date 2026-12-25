@@ -3123,6 +3123,18 @@ def test_set_stat_lag_prefers_the_stat_of_a_day_without_a_bar():
     assert s.temp["stat"].tolist() == [3.0]
 
 
+def test_set_stat_forward_offset_keeps_stopping_without_a_stat():
+    dates = pd.bdate_range("2024-05-30", "2024-06-04")
+    data = pd.DataFrame({"c1": 100.0}, index=dates)
+    stat = pd.DataFrame({"c1": [1.0]}, index=dates[1:2])
+    strategy = bt.Strategy("s")
+    strategy.setup(data, stat=stat)
+    strategy.update(dates[1])
+
+    assert not algos.SetStat("stat", lag=pd.DateOffset(days=-1))(strategy)
+    assert "stat" not in strategy.temp
+
+
 def test_set_stat_lag_rebalances_in_months_that_start_on_a_monday():
     dates = pd.bdate_range("2024-05-01", "2024-07-31")
     data = pd.DataFrame(100.0, index=dates, columns=["c1", "c2"])
