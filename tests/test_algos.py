@@ -3891,6 +3891,30 @@ def test_limit_deltas_preserves_matched_cash_target(limit):
         assert strategy.value == pytest.approx(1000.0)
 
 
+@pytest.mark.parametrize("direction", [1, -1])
+def test_limit_deltas_zero_limit_keeps_whole_shares_with_cash(direction):
+    # Dividing a weight by the invested fraction and multiplying it back can miss the
+    # original by one unit in the last place, on either side.
+    dates = pd.date_range("2024-01-01", periods=60)
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(100.0 * np.exp(np.cumsum(rng.normal(0.0, 0.01, (60, 3)), axis=0)), index=dates, columns=["a", "b", "c"])
+
+    class Targets(bt.Algo):
+        def __call__(self, target):
+            target.temp["cash"] = 0.3
+            target.temp["weights"] = {"a": 0.5 * direction, "b": 0.3 * direction, "c": 0.2 * direction}
+            return target.now == dates[0] or algos.LimitDeltas(0.0)(target)
+
+    test = bt.Backtest(bt.Strategy("s", [Targets(), algos.Rebalance()]), data, commissions=lambda q, p: 1.0)
+    test.run()
+
+    positions = test.strategy.positions.loc[dates]
+    assert (positions.iloc[0] != 0).all()
+    assert (positions == positions.iloc[0]).all(axis=None)
+    # Holding still costs nothing either.
+    assert test.strategy.fees.loc[dates[1] :].sum() == 0.0
+
+
 @pytest.mark.parametrize("limit, constrained", [(0.1, True), ({"a": 0.1}, True), ({"b": 0.1}, False)])
 @pytest.mark.parametrize(
     "cash, initial_weight, weights, expected",

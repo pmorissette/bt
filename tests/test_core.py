@@ -6685,6 +6685,18 @@ def test_partial_cover_uses_the_largest_affordable_quantity():
     assert cash - strategy.capital == 1023.1875 * price
 
 
+def test_securitybase_allocate_can_sell_one_share_from_a_large_holding():
+    dates = pd.date_range("2010-01-01", periods=1)
+    child = SecurityBase("a")
+    parent = StrategyBase("s", [child])
+    parent.setup(pd.DataFrame({"a": [1.0]}, index=dates))
+    parent.adjust(float(2**52))
+    parent.update(dates[0])
+    parent.transact(float(2**51), "a")
+    parent["a"].allocate(-1.0)
+    assert parent["a"].position == 2**51 - 1
+
+
 def test_security_allocate_negative_price_integer_positions():
     dts = pd.date_range("2020-01-01", periods=3)
     data = pd.DataFrame({"neg": [-37.0, -35.0, -35.0]}, index=dts)
