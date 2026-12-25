@@ -4054,6 +4054,160 @@ def test_rebalance_preserves_fixed_income_notional_after_split(limit, expected):
     assert strategy.capital == pytest.approx(100000.0 - sum(expected), rel=0, abs=1e-8)
 
 
+def _run_limit_volume(targets, volume, limit=0.1, cash=None, algo=None, children=None, additional_data=None, **kwargs):
+    targets = pd.DataFrame(targets)
+    dates = targets.index = pd.date_range("2024-01-01", periods=len(targets))
+    data = pd.DataFrame(100.0, index=dates, columns=targets.columns)
+    if isinstance(volume, dict):
+        volume = pd.DataFrame(volume, index=dates)
+
+    def reserve(target):
+        if cash is not None:
+            target.temp["cash"] = cash
+        return True
+
+    stack = [algos.WeighTarget(targets), reserve, algo or algos.LimitVolume(volume, limit), algos.Rebalance()]
+    kwargs.setdefault("commissions", lambda q, p: 0.0)
+    test = bt.Backtest(bt.Strategy("s", stack, children), data, initial_capital=100_000.0, additional_data=additional_data, **kwargs)
+    test.run()
+    return test.strategy.positions.reindex(columns=targets.columns, fill_value=0.0).loc[dates]
+
+
+@pytest.mark.parametrize("integer_positions", [True, False])
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_limit_volume_fills_over_several_dates(integer_positions, direction):
+    # A full position is 1000 shares. Each date trades 10% of its volume until it is
+    # reached, and closing it is limited in the same way.
+    targets = {"a": [direction] * 4 + [0.0] * 3}
+    volume = {"a": [2000.0, 1000.0, 2000.0, 9000.0, 4000.0, 0.0, 9000.0]}
+
+    positions = _run_limit_volume(targets, volume, integer_positions=integer_positions)
+
+    np.testing.assert_allclose(positions["a"], direction * np.array([200.0, 300.0, 500.0, 1000.0, 600.0, 600.0, 0.0]))
+
+
+@pytest.mark.parametrize("commission", [lambda q, p: 50.0, lambda q, p: 0.01 * abs(q) * p])
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_limit_volume_counts_units_without_costs(commission, direction):
+    # A sale normally sells more to cover its commission; the limit still holds.
+    targets = {"a": [direction * 0.9] * 2 + [direction * 0.1] * 2}
+
+    positions = _run_limit_volume(targets, {"a": [3000.0] * 4}, commissions=commission)
+
+    np.testing.assert_allclose(positions["a"], direction * np.array([300.0, 600.0, 300.0, 100.0]), atol=10.0)
+    assert positions["a"].iloc[:3].abs().tolist() == [300.0, 600.0, 300.0]
+
+
+def test_limit_volume_ignores_a_sale_that_costs_more_than_it_raises():
+    targets = {"a": [0.5, 0.1]}
+
+    # Selling 1 share raises 100 and costs 150.
+    positions = _run_limit_volume(targets, {"a": [10_000.0, 10.0]}, commissions=lambda q, p: 150.0)
+
+    assert positions["a"].iloc[0] > 0
+    assert positions["a"].iloc[1] == positions["a"].iloc[0]
+
+
+def test_limit_volume_limits_each_security():
+    # "a" is limited, "b" has no volume, "c" is within its limit and "d" has no column.
+    targets = {"a": [0.25], "b": [0.25], "c": [0.25], "d": [0.25]}
+
+    positions = _run_limit_volume(targets, {"a": [1000.0], "b": [np.nan], "c": [1e6]})
+
+    assert positions.iloc[0].tolist() == [100.0, 0.0, 250.0, 250.0]
+
+
+def test_limit_volume_limits_closing_a_position_without_a_target():
+    targets = {"a": [1.0, np.nan], "b": [np.nan, 0.5]}
+
+    positions = _run_limit_volume(targets, {"a": [1e6, 1000.0], "b": [1e6, 1e6]})
+
+    assert positions["a"].tolist() == [1000.0, 900.0]
+    assert positions["b"].tolist() == [0.0, 500.0]
+
+
+@pytest.mark.parametrize("cash", [0.3, 1.0 / 3.0])
+def test_limit_volume_with_a_cash_reserve(cash):
+    targets = {"a": [1.0] * 5}
+
+    positions = _run_limit_volume(targets, {"a": [3000.0, 0.0, 3000.0, 0.0, 3000.0]}, cash=cash)
+
+    assert positions["a"].iloc[:4].tolist() == [300.0, 300.0, 600.0, 600.0]
+    # The last trade is within its limit, so Rebalance alone decides how it rounds.
+    assert positions["a"].iloc[4] == pytest.approx(1000 * (1 - cash), abs=1.0)
+
+
+def test_limit_volume_uses_the_multiplier():
+    # One contract is worth 1000, so 50 contracts are half of the capital.
+    positions = _run_limit_volume({"a": [0.5, 0.5]}, {"a": [300.0, 300.0]}, children=[bt.Security("a", multiplier=10)])
+
+    assert positions["a"].tolist() == [30.0, 50.0]
+
+
+@pytest.mark.parametrize("limit, volume, expected", [(0.07, 100.0, 7.0), (0.29, 100.0, 29.0), (0.1, 57.0, 5.0)])
+def test_limit_volume_rounds_down_to_whole_units(limit, volume, expected):
+    positions = _run_limit_volume({"a": [1.0]}, {"a": [volume]}, limit=limit)
+
+    assert positions["a"].tolist() == [expected]
+
+
+def test_limit_volume_reads_additional_data():
+    dates = pd.date_range("2024-01-01", periods=2)
+    volume = pd.DataFrame({"a": [1000.0, 2000.0]}, index=dates)
+
+    positions = _run_limit_volume({"a": [1.0, 1.0]}, None, algo=algos.LimitVolume("volume"), additional_data={"volume": volume})
+
+    assert positions["a"].tolist() == [100.0, 300.0]
+
+
+def test_limit_volume_skips_a_missing_date():
+    volume = pd.DataFrame({"a": [1000.0]}, index=[pd.Timestamp("2024-01-02")])
+
+    positions = _run_limit_volume({"a": [1.0, 1.0]}, volume)
+
+    assert positions["a"].tolist() == [0.0, 100.0]
+
+
+def test_limit_volume_leaves_child_strategies_unlimited():
+    dates = pd.date_range("2024-01-01", periods=1)
+    child = bt.Strategy("a", [algos.WeighSpecified(b=1.0), algos.Rebalance()], ["b"])
+    volume = pd.DataFrame({"a": [10.0], "b": [10.0]}, index=dates)
+    parent = bt.Strategy("s", [algos.WeighSpecified(a=0.5), algos.LimitVolume(volume), algos.Rebalance()], [child])
+    test = bt.Backtest(parent, pd.DataFrame({"b": [100.0]}, index=dates), initial_capital=100_000.0)
+    test.run()
+
+    assert test.strategy["a"].value == pytest.approx(50_000.0)
+
+
+def test_limit_volume_with_fixed_income_notional():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame(1.0, index=dates, columns=["a", "b"])
+    volume = pd.DataFrame({"a": [1000.0, 1000.0, 9000.0], "b": [9000.0] * 3}, index=dates)
+    notionals = pd.Series([1000.0, 1000.0, 200.0], index=dates)
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [algos.SetNotional("notionals"), algos.WeighSpecified(a=0.5, b=0.5), algos.LimitVolume(volume), algos.Rebalance()],
+        [bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b")],
+    )
+    test = bt.Backtest(strategy, data, additional_data={"notionals": notionals})
+    test.run()
+
+    positions = test.strategy.positions.loc[dates]
+    np.testing.assert_allclose(positions["a"], [100.0, 200.0, 100.0])
+    np.testing.assert_allclose(positions["b"], [500.0, 500.0, 100.0])
+
+
+@pytest.mark.parametrize("limit", [0.0, -0.1, np.nan, np.inf])
+def test_limit_volume_rejects_an_invalid_limit(limit):
+    with pytest.raises(ValueError, match="limit"):
+        algos.LimitVolume("volume", limit)
+
+
+def test_limit_volume_rejects_negative_volume():
+    with pytest.raises(ValueError, match="volume of a is negative"):
+        _run_limit_volume({"a": [1.0]}, {"a": [-1.0]})
+
+
 def test_rebalance_over_time():
     target = mock.MagicMock()
     rb = mock.MagicMock()
