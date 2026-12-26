@@ -761,7 +761,8 @@ class SelectN(Algo):
         # handle percent n
         if self.n < 1:
             count = len(stat)
-            scaled = self.n * count
+            # A narrow product can round up to a whole count before truncation.
+            scaled = _promote_narrow_float(self.n) * count
             keep_n = int(scaled)
             if isinstance(self.n, (float, np.floating)) and scaled != keep_n:
                 # Recover whole counts like 0.7 * 90 from the decimal fraction.
