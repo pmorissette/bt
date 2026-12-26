@@ -6825,3 +6825,21 @@ def test_strategybase_rebalance_keeps_fees_within_a_whole_share_target():
     strategy.update(dates[0])
     strategy.rebalance(0.29, "a")
     assert strategy["a"].position == 289
+
+
+@pytest.mark.parametrize(
+    "capital, price, holding, weight, expected",
+    [
+        (100_000.0, 100.0, 0, np.nextafter(0.29, 0.0), 289),
+        (float(2**52), 1.0, 2**50, 0.25 + 0.75 / 2**52, 2**50),
+    ],
+)
+def test_strategybase_rebalance_preserves_real_fractional_targets(capital, price, holding, weight, expected):
+    date = pd.Timestamp("2020-01-01")
+    strategy = StrategyBase("s", [SecurityBase("a")])
+    strategy.setup(pd.DataFrame({"a": [price]}, index=[date]))
+    strategy.adjust(capital)
+    strategy.update(date)
+    strategy.transact(holding, "a")
+    strategy.rebalance(weight, "a")
+    assert strategy["a"].position == expected
