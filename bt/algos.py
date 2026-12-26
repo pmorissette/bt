@@ -2393,6 +2393,19 @@ class Rebalance(Algo):
         if "cash" in target.temp and not target.fixed_income:
             target_scale -= _promote_narrow_float(target.temp["cash"])
 
+        if target_scale != 1.0 and target_scale != 0.0:
+            scaled_targets = {}
+            for name, weight in targets.items():
+                weight = _promote_narrow_float(weight)
+                child = target.children.get(name)
+                if child is not None and weight == child._weight / target_scale:
+                    # Preserve a holding matched on the investable slice.
+                    scaled_targets[name] = child._weight
+                else:
+                    scaled_targets[name] = weight * target_scale
+            targets = scaled_targets
+            target_scale = 1.0
+
         # Reject direct target-price failures before holdings or registries change.
         self._validate_target_prices(target, targets, base, target_scale)
 
