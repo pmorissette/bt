@@ -1703,7 +1703,7 @@ class LimitDeltas(Algo):
 
 class LimitVolume(Algo):
     """
-    Modifies temp['weights'] so that rebalancing trades at most a fraction of
+    Limits rebalancing trades to a fraction of
     each security's volume on the current date.
 
     For example, with a limit of 0.1 and a volume of 1000 shares, a target
@@ -1725,8 +1725,7 @@ class LimitVolume(Algo):
     The limit counts traded units, so commissions and bid/offer costs do not
     change it. It also applies to closing a position. It applies to each
     rebalance, not to the date's total if a strategy rebalances more than
-    once on a date. Weights of child strategies are not limited. A full cash
-    reserve still closes positions immediately when rebalanced.
+    once on a date. Weights of child strategies are not limited.
 
     Args:
         * volume (str, DataFrame): Traded volume, in the units of a position,
@@ -1735,16 +1734,6 @@ class LimitVolume(Algo):
           limit, and a missing volume counts as zero. A missing date skips the
           rebalance. Naive dates are read in the time zone of tz-aware price data.
         * limit (float): Largest fraction of the volume to trade.
-
-    Sets:
-        * weights
-
-    Requires:
-        * weights
-        * cash (optional): fraction of the portfolio to keep in cash, as in
-          Rebalance.
-        * notional_value (optional): fixed-income base for interpreting weights,
-          as in Rebalance.
 
     Raises:
         * ValueError: If the limit is not finite and positive, or a volume is negative.
@@ -1765,69 +1754,31 @@ class LimitVolume(Algo):
             return False
         volume = volume.loc[date]
 
-        # Read every amount on the basis that Rebalance uses.
-        scale = 1.0
-        if target.fixed_income:
-            total = target.notional_value
-            base = target.temp.get("notional_value", total)
-        else:
-            total = base = target.value
-            if "cash" in target.temp:
-                scale -= target.temp["cash"]
-        if base * scale == 0:
-            return True
-
-        weights = dict(target.temp["weights"].items())
-        for name in list(target.children.keys() | weights.keys()):
+        limits = {}
+        for name in target.children.keys() | target.temp["weights"].keys():
             if name not in volume.index:
                 continue
-            weight = weights.get(name, 0.0)
-            if name not in target.children:
-                if is_zero(weight):
-                    continue
-                target._create_child_if_needed(name)
-            child = target.children[name]
-            if not isinstance(child, SecurityBase):
+            child = target.children.get(name, target._lazy_children.get(name))
+            if child is not None and not isinstance(child, SecurityBase):
                 continue
-            if child._needupdate or child.now != target.now:
-                child.update(target.now)
-
             traded = volume[name]
             if pd.isna(traded):
                 traded = 0.0
             if traded < 0:
                 raise ValueError(f"volume of {name} is negative as of {target.now}")
-            units = float(traded) * self.limit
-            if target.integer_positions and math.isfinite(units):
-                # 0.07 * 100 is just above 7 and 0.29 * 100 just below 29.
-                units = float(round(units)) if math.isclose(units, round(units), rel_tol=1e-12) else math.floor(units)
-
-            held = child.weight * total
-            amount = weight * scale * base - held
-            quantity_trade = target.fixed_income and child.fixed_income
-            unit_price = 1.0 if quantity_trade else child.price * child.multiplier
-            # Rebalance reports the missing or zero prices that it cannot trade at.
-            if is_zero(amount) or math.isinf(units) or not math.isfinite(unit_price) or unit_price == 0:
+            units = float(traded) * float(self.limit)
+            if not math.isfinite(units):
                 continue
-
-            if is_zero(weight) and abs(child.position) <= units:
-                # A close trades the whole position, whatever it costs.
-                continue
-
-            most = math.copysign(units, amount) * math.copysign(1.0, unit_price)
-            if not quantity_trade and units > 0:
-                # Allocations include costs, so compare with the full cost of the largest trade.
-                most = child.outlay(most)[0]
-                if most * amount < 0:
-                    # Costs exceed what the sale raises, so no allocation leads to it.
-                    most = 0.0
-                else:
-                    # Keep rounding of the weight from losing the last whole unit.
-                    most += 8 * np.finfo(float).eps * (abs(held) + abs(most))
-            if is_zero(weight) or abs(amount) > abs(most):
-                weights[name] = (held + most) / (scale * base)
-
-        target.temp["weights"] = weights
+            if target.integer_positions:
+                # Resolve products such as 0.29 * 100 without rounding actual sub-share limits up.
+                whole = math.floor(units)
+                if abs(units - round(units)) <= math.ulp(units):
+                    whole = math.floor(Fraction(str(traded)) * Fraction(str(self.limit)))
+                units = float(whole)
+                if units > whole:
+                    units = math.nextafter(units, 0.0)
+            limits[name] = units
+        target.temp["_volume_limits"] = limits
         return True
 
 
@@ -2458,13 +2409,15 @@ class Rebalance(Algo):
         super().__init__()
 
     @staticmethod
-    def _validate_target_prices(target, targets, base, target_scale):
+    def _validate_target_prices(target, targets, base, target_scale, volume_limits):
         """Reject invalid direct target prices before portfolio mutation.
 
         Mirror StrategyBase.rebalance's effective delta while inspecting lazy and
         default targets without materializing them.
         """
         for cname, target_weight in targets.items():
+            if volume_limits.get(cname) == 0.0:
+                continue
             child = target.children.get(cname)
             if child is None:
                 child = target._lazy_children.get(cname)
@@ -2524,7 +2477,8 @@ class Rebalance(Algo):
             target_scale -= _promote_narrow_float(target.temp["cash"])
 
         # Reject direct target-price failures before holdings or registries change.
-        self._validate_target_prices(target, targets, base, target_scale)
+        volume_limits = target.temp.get("_volume_limits", {})
+        self._validate_target_prices(target, targets, base, target_scale, volume_limits)
 
         # De-allocate open children that are not in targets.
         for cname in target.children:
@@ -2542,14 +2496,22 @@ class Rebalance(Algo):
             # Zero value can hide live ordinary positions directly or in a child strategy.
             zero_value_child = not target.fixed_income and v == 0.0
             if (v != 0.0 and not np.isnan(v)) or zero_value_child:
-                target.close(cname, update=False)
+                if cname in volume_limits:
+                    target.close(cname, update=False, _max_quantity=volume_limits[cname])
+                else:
+                    target.close(cname, update=False)
 
         # Turn off updating while we rebalance each child
-        for item in targets.items():
-            target.rebalance(_promote_narrow_float(item[1]) * target_scale, child=item[0], base=base, update=False)
+        for name, weight in targets.items():
+            scaled_weight = _promote_narrow_float(weight) * target_scale
+            if name in volume_limits:
+                target.rebalance(scaled_weight, child=name, base=base, update=False, _max_quantity=volume_limits[name])
+            else:
+                target.rebalance(scaled_weight, child=name, base=base, update=False)
 
         # Now update
         target.root.update(target.now)
+        target.temp.pop("_volume_limits", None)
 
         return True
 

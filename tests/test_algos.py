@@ -4144,11 +4144,29 @@ def test_limit_volume_uses_the_multiplier():
     assert positions["a"].tolist() == [30.0, 50.0]
 
 
-@pytest.mark.parametrize("limit, volume, expected", [(0.07, 100.0, 7.0), (0.29, 100.0, 29.0), (0.1, 57.0, 5.0)])
+@pytest.mark.parametrize("limit, volume, expected", [(0.07, 100.0, 7.0), (0.29, 100.0, 29.0), (0.1, 57.0, 5.0), (0.1, 99.99999999995, 9.0)])
 def test_limit_volume_rounds_down_to_whole_units(limit, volume, expected):
     positions = _run_limit_volume({"a": [1.0]}, {"a": [volume]}, limit=limit)
 
     assert positions["a"].tolist() == [expected]
+
+
+def test_limit_volume_does_not_exceed_fractional_cap():
+    positions = _run_limit_volume({"a": [1.0]}, {"a": [1000.0]}, integer_positions=False)
+    assert positions["a"].tolist() == [100.0]
+
+
+@pytest.mark.parametrize("close_weight", [0.0, np.nan])
+def test_limit_volume_applies_when_price_is_zero(close_weight):
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 0.0, 0.0]}, index=dates)
+    targets = pd.DataFrame({"a": [0.5, close_weight, close_weight]}, index=dates)
+    volume = pd.DataFrame({"a": [10000.0, 0.0, 1000.0]}, index=dates)
+    strategy = bt.Strategy("s", [algos.WeighTarget(targets), algos.LimitVolume(volume), algos.Rebalance()])
+    test = bt.Backtest(strategy, data, initial_capital=100000.0)
+    test.run()
+
+    assert test.strategy["a"].positions.loc[dates].tolist() == [500.0, 500.0, 400.0]
 
 
 def test_limit_volume_reads_additional_data():
