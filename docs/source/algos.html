@@ -56,12 +56,12 @@ you can have an Algo that checks if the month has changed (such as
 <section id="algo-stacks">
 <h3>Algo Stacks<a class="headerlink" href="#algo-stacks" title="Link to this heading">¶</a></h3>
 <p>An <a class="reference internal" href="overview.html#bt.core.AlgoStack" title="bt.core.AlgoStack"><code class="xref py py-class docutils literal notranslate"><span class="pre">AlgoStack</span></code></a> is a class that groups together many
-Algos and runs them one after another as long as each Algo returns True. As soon
-as an Algo returns False, the AlgoStack stops its execution and returns False
-(an AlgoStack is an Algo after all). This allows us to combine different Algos
-together and control the flow of execution with the Algo return value. Many
-AlgoStacks can they themselves be included into another AlgoStack should the
-need arise.</p>
+Algos and runs them in order. When an Algo returns <code class="docutils literal notranslate"><span class="pre">False</span></code>, the stack skips
+subsequent Algos unless they have <code class="docutils literal notranslate"><span class="pre">run_always</span> <span class="pre">=</span> <span class="pre">True</span></code>, for example when decorated
+with <code class="docutils literal notranslate"><span class="pre">&#64;bt.algos.run_always</span></code>. The stack still returns <code class="docutils literal notranslate"><span class="pre">False</span></code>, even if a later Algo
+returns <code class="docutils literal notranslate"><span class="pre">True</span></code>.</p>
+<p>This lets Algo return values control the flow of execution. An AlgoStack is
+itself an Algo, so it can also be included in another AlgoStack.</p>
 <p>By breaking down strategy logic into these small blocks of code, we achieve
 testability and reusability - two appealing features when working on software
 development.</p>
