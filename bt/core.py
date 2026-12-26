@@ -1159,7 +1159,20 @@ class StrategyBase(Node):
             if update:
                 self.root.stale = True
 
-    @cy.locals(delta=cy.double, weight=cy.double, base=cy.double, update=cy.bint, price=cy.double, multiplier=cy.double, unit_price=cy.double, shares=cy.double)
+    @cy.locals(
+        delta=cy.double,
+        weight=cy.double,
+        base=cy.double,
+        update=cy.bint,
+        price=cy.double,
+        multiplier=cy.double,
+        unit_price=cy.double,
+        shares=cy.double,
+        whole=cy.double,
+        held=cy.double,
+        outlay=cy.double,
+        target_value=cy.double,
+    )
     def rebalance(self, weight, child, base=np.nan, update=True, *, _max_quantity=None):
         """
         Rebalance a child to a given weight.
@@ -1230,22 +1243,22 @@ class StrategyBase(Node):
             delta = weight - current_weight
             delta *= base
 
-        if c._issec and c.integer_positions and base != 0 and not is_zero(delta):
+        if c._issec and c.integer_positions and base != 0 and abs(delta) >= TOL:
             if c._needupdate or c.now != self.now:
                 c.update(self.now)
-            price = _promote_narrow_float(c._price)
-            multiplier = _promote_narrow_float(c.multiplier)
+            price = float(c._price)
+            multiplier = float(c.multiplier)
             unit_price = price * multiplier
             shares = delta / unit_price if unit_price != 0 else np.nan
-            if math.isfinite(shares) and shares != (whole := round(shares)):
-                outlay = float(whole) * price * multiplier
+            if math.isfinite(shares) and shares != (whole := float(round(shares))):
+                outlay = whole * price * multiplier
                 held = current_weight * (self.notional_value if self.fixed_income else base)
                 if abs(outlay - delta) <= ALLOCATE_RTOL * max(abs(weight * base), abs(held)):
                     # An amount near a whole share can still be an intentional fractional target.
                     # Use the marked holding to check the target when the rebalance uses its base.
                     target_value = held + outlay
                     if not self.fixed_income and base == self._value and current_weight == c._value / base:
-                        target_value = (c._position + whole) * price * multiplier
+                        target_value = (float(c._position) + whole) * price * multiplier
                     if target_value / base == weight:
                         delta = outlay
 
