@@ -24,12 +24,13 @@ you can have an Algo that checks if the month has changed (such as
 ### Algo Stacks
 
 An {py:class}`AlgoStack <bt.core.AlgoStack>` is a class that groups together many
-Algos and runs them one after another as long as each Algo returns True. As soon
-as an Algo returns False, the AlgoStack stops its execution and returns False
-(an AlgoStack is an Algo after all). This allows us to combine different Algos
-together and control the flow of execution with the Algo return value. Many
-AlgoStacks can they themselves be included into another AlgoStack should the
-need arise.
+Algos and runs them in order. When an Algo returns `False`, the stack skips
+subsequent Algos unless they have `run_always = True`, for example when decorated
+with `@bt.algos.run_always`. The stack still returns `False`, even if a later Algo
+returns `True`.
+
+This lets Algo return values control the flow of execution. An AlgoStack is
+itself an Algo, so it can also be included in another AlgoStack.
 
 By breaking down strategy logic into these small blocks of code, we achieve
 testability and reusability - two appealing features when working on software
