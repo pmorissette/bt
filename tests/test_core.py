@@ -6776,3 +6776,70 @@ def test_security_allocate_negative_price_integer_positions():
     s5.update(dts[1])
     assert s5["neg"].position == 0
     assert s5.capital == pytest.approx(946.0)
+
+
+@pytest.mark.parametrize(
+    "weights, positions",
+    [
+        # 1.0 - 0.8 is just below 0.2, and 0.29 * 100000 just below 29000.
+        ([0.8, 1.0], [800, 1000]),
+        ([0.29, 0.57], [290, 570]),
+        # Short targets, down to a single share.
+        ([-0.7, -0.8, -0.1], [-700, -800, -100]),
+        ([0.5, -0.001], [500, -1]),
+        # Targets between two whole shares still round down.
+        ([0.2995, 0.1005], [299, 100]),
+    ],
+)
+def test_strategybase_rebalance_reaches_whole_share_targets(weights, positions):
+    dates = pd.date_range("2020-01-01", periods=len(weights))
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    strategy = StrategyBase("s", [SecurityBase("a")])
+    strategy.setup(data)
+    strategy.adjust(100_000.0)
+
+    for date, weight, position in zip(dates, weights, positions, strict=True):
+        strategy.update(date)
+        strategy.rebalance(weight, "a", base=100_000.0)
+        assert strategy["a"].position == position
+        assert strategy.capital == pytest.approx(100_000.0 - 100 * position)
+
+
+def test_strategybase_rebalance_whole_share_target_with_multiplier():
+    dates = pd.date_range("2020-01-01", periods=3)
+    strategy = StrategyBase("s", [SecurityBase("a", multiplier=10)])
+    strategy.setup(pd.DataFrame({"a": 12.5}, index=dates))
+    strategy.adjust(100_000.0)
+    for date, weight, position in zip(dates, [0.2, 0.3, 0.1], [160, 240, 80], strict=True):
+        strategy.update(date)
+        strategy.rebalance(weight, "a", base=100_000.0)
+        assert strategy["a"].position == position
+
+
+def test_strategybase_rebalance_keeps_fees_within_a_whole_share_target():
+    dates = pd.date_range("2020-01-01", periods=1)
+    strategy = StrategyBase("s", [SecurityBase("a")])
+    strategy.setup(pd.DataFrame({"a": 100.0}, index=dates))
+    strategy.set_commissions(lambda quantity, price: 1.0)
+    strategy.adjust(100_000.0)
+    strategy.update(dates[0])
+    strategy.rebalance(0.29, "a")
+    assert strategy["a"].position == 289
+
+
+@pytest.mark.parametrize(
+    "capital, price, holding, weight, expected",
+    [
+        (100_000.0, 100.0, 0, np.nextafter(0.29, 0.0), 289),
+        (float(2**52), 1.0, 2**50, 0.25 + 0.75 / 2**52, 2**50),
+    ],
+)
+def test_strategybase_rebalance_preserves_real_fractional_targets(capital, price, holding, weight, expected):
+    date = pd.Timestamp("2020-01-01")
+    strategy = StrategyBase("s", [SecurityBase("a")])
+    strategy.setup(pd.DataFrame({"a": [price]}, index=[date]))
+    strategy.adjust(capital)
+    strategy.update(date)
+    strategy.transact(holding, "a")
+    strategy.rebalance(weight, "a")
+    assert strategy["a"].position == expected
