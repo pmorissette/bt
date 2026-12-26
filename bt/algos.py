@@ -1660,13 +1660,13 @@ class LimitDeltas(Algo):
 
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
-        boolean_targets = type(tw) is pd.Series and tw.dtype in (bool, pd.BooleanDtype())
+        widen_on_write = type(tw) is pd.Series and tw.dtype in (bool, pd.BooleanDtype(), np.float16, np.float32, pd.Float32Dtype())
         output_weights = tw
 
         # Use the same investable-slice coordinates as RebalanceOverTime.
         scale = 1.0
         if "cash" in target.temp and not target.fixed_income:
-            scale -= target.temp["cash"]
+            scale -= _promote_narrow_float(target.temp["cash"])
             # Rebalance handles full cash by closing positions immediately.
             if scale == 0.0:
                 scale = 1.0
@@ -1679,7 +1679,8 @@ class LimitDeltas(Algo):
             if k in target.children:
                 child = target.children[k]
                 cur = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
-            delta = tgt - cur
+            # A narrow target can round the current weight before the limit check.
+            delta = _promote_narrow_float(tgt) - cur
 
             if self.global_limit:
                 lmt = limit
@@ -1691,10 +1692,10 @@ class LimitDeltas(Algo):
                 continue
 
             if abs(delta) > lmt:
-                if boolean_targets:
+                if widen_on_write:
                     output_weights = tw.astype(float)
                     target.temp["weights"] = output_weights
-                    boolean_targets = False
+                    widen_on_write = False
                 output_weights[k] = cur + (lmt * np.sign(delta))
 
         return True
@@ -2341,7 +2342,7 @@ class Rebalance(Algo):
                 continue
 
             current_weight = child._weight if cname in target.children else 0.0
-            scaled_weight = target_weight * target_scale
+            scaled_weight = _promote_narrow_float(target_weight) * target_scale
             # StrategyBase.rebalance routes zero weights directly to close.
             if is_zero(scaled_weight):
                 continue
@@ -2376,7 +2377,7 @@ class Rebalance(Algo):
         # call it before de-allocation so that notional_value is correct
         if target.fixed_income:
             if "notional_value" in target.temp:
-                base = target.temp["notional_value"]
+                base = _promote_narrow_float(target.temp["notional_value"])
             else:
                 base = target.notional_value
         else:
@@ -2390,7 +2391,7 @@ class Rebalance(Algo):
         # stable base so repeated cash-aware rebalances remain idempotent.
         target_scale = 1.0
         if "cash" in target.temp and not target.fixed_income:
-            target_scale -= target.temp["cash"]
+            target_scale -= _promote_narrow_float(target.temp["cash"])
 
         # Reject direct target-price failures before holdings or registries change.
         self._validate_target_prices(target, targets, base, target_scale)
@@ -2415,7 +2416,7 @@ class Rebalance(Algo):
 
         # Turn off updating while we rebalance each child
         for item in targets.items():
-            target.rebalance(item[1] * target_scale, child=item[0], base=base, update=False)
+            target.rebalance(_promote_narrow_float(item[1]) * target_scale, child=item[0], base=base, update=False)
 
         # Now update
         target.root.update(target.now)

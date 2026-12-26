@@ -1226,6 +1226,19 @@ def test_rebalance_with_commissions():
     assert c2.weight == pytest.approx(900.0 / 997)
 
 
+def test_rebalance_scales_narrow_target_before_sizing():
+    # The million-dollar base overflows float16 even though the half allocation is finite.
+    dates = pd.date_range("2026-01-05", periods=2)
+    prices = pd.DataFrame({"A": [10.0, 11.0]}, index=dates)
+    strategy = bt.Strategy("s", [algos.RunOnce(), algos.WeighSpecified(A=np.float16(0.5)), algos.Rebalance()])
+    test = bt.Backtest(strategy, prices, initial_capital=1000000, progress_bar=False)
+    with np.errstate(over="raise"):
+        test.run()
+    assert test.strategy["A"].position == 50000
+    assert test.strategy.capital == 500000
+    assert test.strategy.value == 1050000
+
+
 def test_rebalance_with_cash():
     algo = algos.Rebalance()
 
@@ -3655,6 +3668,89 @@ def test_limit_deltas_by_date_preserves_halted_position(named):
 
 
 @pytest.mark.parametrize(
+    "route, dtype, initial, limit, expected",
+    [
+        ("specified", np.float16, 5001, 0.0, 5001),
+        ("specified", np.float16, 5051, 0.005, 5001),
+        ("table", np.float16, 5001, 0.0, 5001),
+        ("named", np.float32, 5401, 0.0, 5401),
+        ("table", "Float32", 5401, 0.0, 5401),
+    ],
+)
+def test_limit_deltas_preserves_narrow_target_caps(route, dtype, initial, limit, expected):
+    dates = pd.date_range("2026-01-05", periods=3)
+    prices = pd.DataFrame({"A": [1.0, 1.0, 2.0]}, index=dates)
+    weights = pd.DataFrame({"A": [0.5]}, index=dates[1:2], dtype=dtype)
+    original = weights.copy()
+    if route == "specified":
+        target = algos.WeighSpecified(A=dtype(0.5))
+    else:
+        target = algos.WeighTarget("weights" if route == "named" else weights)
+
+    def open_position(strategy):
+        if strategy.now == dates[0]:
+            strategy.transact(initial, "A")
+        return strategy.now == dates[1]
+
+    # The 10,000 portfolio can sell at most 50 units under the positive cap.
+    # A zero cap must retain the original holding even when 0.5 is nearby.
+    strategy = bt.Strategy("s", [open_position, target, algos.LimitDeltas(limit), algos.Rebalance()])
+    test = bt.Backtest(
+        strategy, prices, initial_capital=10000, integer_positions=limit == 0,
+        additional_data={"weights": weights} if route == "named" else None, progress_bar=False,
+    )
+    test.run()
+    assert test.strategy["A"].positions.loc[dates[1]] == pytest.approx(expected, abs=1e-10, rel=0)
+    assert test.strategy.capital == pytest.approx(10000 - expected, abs=1e-10, rel=0)
+    assert test.strategy.value == pytest.approx(10000 + expected, abs=1e-10, rel=0)
+    pd.testing.assert_frame_equal(weights, original)
+
+
+@pytest.mark.parametrize(
+    "capital, shares, cash, target",
+    [
+        (100000, 25000, np.float16(0.5), np.float32(0.5001)),
+        (10000, 2501, np.float16(0.5), np.float16(0.5)),
+        (2**27, 2**25 + 1, np.float32(0.5), np.float32(0.5)),
+        (8192, 2867, np.float16(0.3), np.float32(0.51)),
+        (8192, 2867, np.float16(0.3), np.float16(0.5)),
+    ],
+)
+def test_limit_deltas_preserves_holdings_with_narrow_cash(capital, shares, cash, target):
+    dates = pd.date_range("2026-01-05", periods=3)
+    prices = pd.DataFrame({"A": [1.0, 1.0, 2.0]}, index=dates)
+
+    def reserve_cash(strategy):
+        if strategy.now == dates[0]:
+            strategy.transact(shares, "A")
+        if strategy.now == dates[1]:
+            strategy.temp["cash"] = cash
+            return True
+        return False
+
+    # The mixed widths can hide a five-share purchase. With 8192 capital,
+    # the stored 0.3 leaves 5734 to invest. Both a clipped target and an
+    # already matched half weight must keep 2867 shares through Rebalance.
+    strategy = bt.Strategy("s", [reserve_cash, algos.WeighSpecified(A=target), algos.LimitDeltas(0.0), algos.Rebalance()])
+    test = bt.Backtest(strategy, prices, initial_capital=capital, progress_bar=False)
+    test.run()
+    assert test.strategy["A"].positions.loc[dates[1]] == shares
+    assert test.strategy.capital == capital - shares
+    assert test.strategy.value == capital + shares
+
+
+def test_limit_deltas_keeps_unconstrained_narrow_targets():
+    # A is exactly at its limit and B is unrestricted. Neither needs a write.
+    strategy = bt.Strategy("s")
+    weights = pd.Series({"A": 0.25, "B": 0.5}, dtype=np.float32)
+    strategy.temp["weights"] = weights
+    limits = pd.Series({"A": 0.25, "B": pd.NA}, dtype="Float64")
+    assert algos.LimitDeltas(limits)(strategy)
+    assert strategy.temp["weights"] is weights
+    pd.testing.assert_series_equal(weights, pd.Series({"A": 0.25, "B": 0.5}, dtype=np.float32))
+
+
+@pytest.mark.parametrize(
     ("price_tz", "limit_tz"),
     [(None, None), ("America/New_York", None), ("America/New_York", "America/New_York")],
     ids=["naive", "naive-limits", "aware-limits"],
@@ -3908,6 +4004,54 @@ def test_limit_deltas_fixed_income_explicit_notional_backtest():
     # Each day moves both weights of the requested base by at most the limit.
     expected = pd.DataFrame({"a": [10.0, 20.0, 30.0, 40.0], "b": [10.0, 20.0, 30.0, 40.0]}, index=dates)
     pd.testing.assert_frame_equal(backtest.strategy.positions.loc[dates], expected, check_freq=False, check_names=False)
+
+
+@pytest.mark.parametrize("weight", [np.float32(2.0), np.float32(0.5001)])
+def test_rebalance_preserves_narrow_explicit_notional(weight):
+    date = pd.Timestamp("2024-01-01")
+    notionals = pd.Series([40000.0], index=[date], dtype=np.float16)
+    strategy = bt.FixedIncomeStrategy("s", children=[bt.FixedIncomeSecurity("a")])
+    strategy.use_integer_positions(False)
+    strategy.setup(pd.DataFrame({"a": [1.0]}, index=[date]), notionals=notionals)
+    strategy.adjust(100000.0)
+    strategy.update(date)
+    assert algos.SetNotional("notionals")(strategy)
+    base = strategy.temp["notional_value"]
+    strategy.temp["weights"] = {"a": weight}
+
+    # Multiplying in float16 overflows for 2.0 and loses four units for 0.5001.
+    expected = 40000.0 * float(weight)
+    with np.errstate(over="raise"):
+        assert algos.Rebalance()(strategy)
+    assert strategy["a"].position == expected
+    assert strategy.capital == 100000.0 - expected
+    assert strategy.temp["notional_value"] is base
+
+
+@pytest.mark.parametrize(("limit", "expected"), [(None, (10000, 10000)), (0.1, (6002, 9001))])
+def test_rebalance_preserves_fixed_income_notional_after_split(limit, expected):
+    dates = pd.date_range("2024-01-01", periods=2)
+    prices = pd.DataFrame({"a": [2.0, 1.0], "b": [1.0, 1.0]}, index=dates)
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:], dtype=np.float16)
+    strategy = bt.FixedIncomeStrategy("s", children=[bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b")])
+    strategy.use_integer_positions(False)
+    strategy.setup(prices)
+    strategy.adjust(100000.0)
+    strategy.update(dates[0])
+    strategy.transact(1001, "a")
+    strategy.transact(5001, "b")
+    strategy.update(dates[1])
+    assert algos.CorporateActions(pd.DataFrame(), splits)(strategy)
+
+    # The split gives 2002 units exactly, but float16 rounds the gross 7003 to 7000.
+    # Each quarter of 40000 targets 10000 units. A 10% cap allows only 4000 more.
+    strategy.temp["notional_value"] = 40000.0
+    strategy.temp["weights"] = {"a": np.float32(0.25), "b": np.float32(0.25)}
+    if limit is not None:
+        assert algos.LimitDeltas(limit)(strategy)
+    assert algos.Rebalance()(strategy)
+    assert (strategy["a"].position, strategy["b"].position) == pytest.approx(expected, rel=0, abs=1e-8)
+    assert strategy.capital == pytest.approx(100000.0 - sum(expected), rel=0, abs=1e-8)
 
 
 def test_rebalance_over_time():
