@@ -1229,6 +1229,21 @@ class StrategyBase(Node):
             delta = weight - c.weight
             delta *= base
 
+        if c._issec and c.integer_positions:
+            # The weights and their difference are rounded, so a delta worth a whole
+            # number of shares can come out a few ulps off. Whole-share sizing would
+            # turn that into a share less.
+            if c._needupdate or c.now != self.now:
+                c.update(self.now)
+            price = _promote_narrow_float(c._price)
+            multiplier = _promote_narrow_float(c.multiplier)
+            shares = delta / (price * multiplier) if price * multiplier != 0 else np.nan
+            if np.isfinite(shares):
+                whole = float(round(shares)) * price * multiplier
+                held = c.weight * (self.notional_value if self.fixed_income else base)
+                if abs(whole - delta) <= ALLOCATE_RTOL * max(abs(weight * base), abs(held)):
+                    delta = whole
+
         if _max_quantity is None:
             c.allocate(delta, update=update)
         else:
