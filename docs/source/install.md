@@ -24,12 +24,8 @@ $ conda install bt --channel conda-forge
 
 ## Recommended Setup
 
-We believe the best environment to develop with bt is the [IPython Notebook](http://ipython.org/notebook.html). From their homepage, the IPython Notebook
-is:
-
-> "[...] a web-based interactive computational environment
-> where you can combine code execution, text, mathematics, plots and rich
-> media into a single document [...]"
+We believe the best environment to develop with bt is the [Jupyter Notebook](https://jupyter-notebook.readthedocs.io/en/stable/),
+a web application where you can combine code, text, mathematics, plots and rich media in a single document.
 
 This environment allows you to plot your charts in-line and also allows you to
 easily add surrounding text with Markdown. You can easily create Notebooks that
