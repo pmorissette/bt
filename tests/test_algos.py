@@ -3536,6 +3536,8 @@ def test_select_n_perc():
         (np.float32(0.29), 100, 29),
         # Everything else is still rounded down.
         (np.float16(0.5), 2051, 1025),  # Half an odd count must round down.
+        (np.array(0.5, dtype=np.float16), 2051, 1025),
+        (np.array(0.29, dtype=np.float32), 100, 29),
         (0.5, 3, 1),
         (0.7, 91, 63),
         (0.999, 100, 99),

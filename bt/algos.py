@@ -761,12 +761,15 @@ class SelectN(Algo):
         # handle percent n
         if self.n < 1:
             count = len(stat)
+            n = self.n
+            if isinstance(n, np.ndarray) and n.ndim == 0:
+                n = n[()]
             # A narrow product can round up to a whole count before truncation.
-            scaled = _promote_narrow_float(self.n) * count
+            scaled = _promote_narrow_float(n) * count
             keep_n = int(scaled)
-            if isinstance(self.n, (float, np.floating)) and scaled != keep_n:
+            if isinstance(n, (float, np.floating)) and scaled != keep_n:
                 # Recover whole counts like 0.7 * 90 from the decimal fraction.
-                exact = Fraction(str(self.n)) * count
+                exact = Fraction(str(n)) * count
                 if exact.denominator == 1:
                     keep_n = exact.numerator
         else:
