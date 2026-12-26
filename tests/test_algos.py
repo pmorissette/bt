@@ -3548,6 +3548,9 @@ def test_select_n_perc():
         (0.58, 50, 29),
         (np.float32(0.29), 100, 29),
         # Everything else is still rounded down.
+        (np.float16(0.5), 2051, 1025),  # Half an odd count must round down.
+        (np.array(0.5, dtype=np.float16), 2051, 1025),
+        (np.array(0.29, dtype=np.float32), 100, 29),
         (0.5, 3, 1),
         (0.7, 91, 63),
         (0.999, 100, 99),
@@ -3565,6 +3568,36 @@ def test_select_n_perc_keeps_whole_counts(n, count, expected, sort_descending):
 
     ranked = names[::-1] if sort_descending else names
     assert s.temp["selected"] == ranked[:expected]
+
+
+@pytest.mark.parametrize("descending", [True, False])
+def test_select_n_preserves_fractional_count_after_filtering(descending):
+    dates = pd.date_range("2026-01-05", periods=3)
+    names = [f"s{i:03d}" for i in range(103)]
+    columns = names + ["excluded"]
+    prices = pd.DataFrame(100.0, index=dates, columns=columns)
+    scores = pd.DataFrame([range(len(columns))] * len(dates), index=dates, columns=columns)
+    # The stored fraction is 0.330078125. Its product with 103 is
+    # 33.998046875, so the 34th-ranked name must miss the allocation.
+    ranked = names[::-1] if descending else names
+    prices.loc[dates[1]:, ranked[33]] = 50.0
+    strategy = bt.Strategy(
+        "s",
+        [
+            algos.RunOnce(),
+            algos.SelectThese(names),
+            algos.SetStat(scores),
+            algos.SelectN(np.float16(0.33), sort_descending=descending, filter_selected=True),
+            algos.WeighEqually(),
+            algos.Rebalance(),
+        ],
+    )
+    test = bt.Backtest(strategy, prices, initial_capital=112200, progress_bar=False)
+    test.run()
+    positions = test.strategy.positions.reindex(columns=columns, fill_value=0.0).loc[dates[0]]
+    assert set(positions[positions != 0].index) == set(ranked[:33])
+    assert (positions.loc[ranked[:33]] == 34).all()
+    assert test.strategy.value == 112200
 
 
 def test_select_momentum():
