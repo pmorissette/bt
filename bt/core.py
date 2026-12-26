@@ -1160,7 +1160,7 @@ class StrategyBase(Node):
                 self.root.stale = True
 
     @cy.locals(delta=cy.double, weight=cy.double, base=cy.double, update=cy.bint)
-    def rebalance(self, weight, child, base=np.nan, update=True):
+    def rebalance(self, weight, child, base=np.nan, update=True, *, _max_quantity=None):
         """
         Rebalance a child to a given weight.
 
@@ -1184,9 +1184,14 @@ class StrategyBase(Node):
             * update (bool): Force update?
 
         """
+        if _max_quantity == 0.0:
+            return
+
         # if weight is 0 - we want to close child
         if is_zero(weight):
             if child in self.children:
+                if _max_quantity is not None:
+                    return self.close(child, update=update, _max_quantity=_max_quantity)
                 return self.close(child, update=update)
             else:
                 return
@@ -1214,18 +1219,23 @@ class StrategyBase(Node):
             # updating many weights in sequence, one must pass update=False so
             # that the existing weights and notional_value are not recalculated
             # before finishing.
+            delta = weight * base - c.weight * self.notional_value
             if c.fixed_income:
-                delta = weight * base - c.weight * self.notional_value
+                if _max_quantity is not None and abs(delta) > _max_quantity:
+                    delta = math.copysign(_max_quantity, delta)
                 c.transact(delta, update=update)
-            else:
-                delta = weight * base - c.weight * self.notional_value
-                c.allocate(delta, update=update)
+                return
         else:
             delta = weight - c.weight
-            c.allocate(delta * base, update=update)
+            delta *= base
+
+        if _max_quantity is None:
+            c.allocate(delta, update=update)
+        else:
+            c.allocate(delta, update=update, _max_quantity=_max_quantity)
 
     @cy.locals(update=cy.bint)
-    def close(self, child, update=True):
+    def close(self, child, update=True, *, _max_quantity=None):
         """
         Close a child position - alias for rebalance(0, child). This will also
         flatten (close out all) the child's children.
@@ -1237,6 +1247,14 @@ class StrategyBase(Node):
         # flatten if children not None
         if c.children is not None and len(c.children) != 0:
             c.flatten()
+
+        if _max_quantity is not None and c._issec:
+            if _max_quantity == 0.0:
+                return
+            if abs(c.position) > _max_quantity:
+                if not np.isnan(c.value):
+                    c.transact(math.copysign(_max_quantity, -c.position), update=update)
+                return
 
         if self.fixed_income:
             if c._issec and c.position != 0.0:
@@ -1763,7 +1781,7 @@ class SecurityBase(Node):
             self._bidoffers_paid_arr[inow] = self._bidoffer_paid
 
     @cy.locals(amount=cy.double, update=cy.bint, q=cy.double, outlay=cy.double, i=cy.int)
-    def allocate(self, amount, update=True):
+    def allocate(self, amount, update=True, *, _max_quantity=None):
         """
         This allocates capital to the Security. This is the method used to
         buy/sell the security.
@@ -1833,6 +1851,21 @@ class SecurityBase(Node):
         # if q is 0 nothing to do
         if is_zero(q) or np.isnan(q):
             return
+
+        if _max_quantity is not None and abs(q) >= _max_quantity:
+            # Stop sizing at the cap if more units would be needed to raise the requested cash.
+            capped_q = math.copysign(_max_quantity, q)
+            if closing:
+                self.transact(capped_q, update, False)
+                return
+            capped_outlay = self.outlay(capped_q)[0]
+            if amount < 0 and capped_outlay >= amount:
+                if capped_outlay < 0:
+                    self.transact(capped_q, update, False)
+                return
+            if amount > 0 and capped_outlay <= amount:
+                self.transact(capped_q, update, False)
+                return
 
         # A whole-share estimate can equal the holding even on a partial allocation.
         # Only the marked-value close bypasses sizing for whole shares. Fractional
@@ -2007,6 +2040,12 @@ class SecurityBase(Node):
         # Retrying would require assumptions about arbitrary commission functions.
         if amount > 0 and q * unit_price < 0:
             return
+
+        if _max_quantity is not None and abs(q) > _max_quantity:
+            q = math.copysign(_max_quantity, q)
+            capped_outlay = self.outlay(q)[0]
+            if (amount < 0 and capped_outlay >= 0) or (amount > 0 and capped_outlay > amount):
+                return
 
         self.transact(q, update, False)
 
