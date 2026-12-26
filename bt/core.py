@@ -2162,7 +2162,7 @@ class FixedIncomeSecurity(SecurityBase):
 
         if self.fixed_income:
             # Quantity-notional mode overrides SecurityBase's market-value notional.
-            self._notl_value = self._position
+            self._notl_value = _promote_narrow_float(self._position)
             self._notl_values_arr[inow] = self._notl_value
 
 
