@@ -1966,12 +1966,14 @@ class TargetVol(Algo):
                 raise ValueError("Cannot target a non-zero volatility from a zero-volatility portfolio")
             return True
 
-        if type(current_weights) is pd.Series and current_weights.dtype in (bool, pd.BooleanDtype()):
-            target.temp["weights"] = current_weights.astype(float)
-
         for k in selected:
             if k in target_volatility:
-                weight = target.temp["weights"][k]
+                # The covariance selector or a previous write can replace the weights.
+                live_weights = target.temp["weights"]
+                if type(live_weights) is pd.Series and live_weights.dtype in (bool, pd.BooleanDtype(), np.float16, np.float32, pd.Float32Dtype()):
+                    live_weights = live_weights.astype(float)
+                    target.temp["weights"] = live_weights
+                weight = live_weights[k]
                 value = target_volatility[k]
                 # NumPy 2 can narrow a Python weight to the target's precision.
                 if type(value) in (np.float16, np.float32) and type(weight) in (float, int):
