@@ -3478,6 +3478,7 @@ class Margin(Algo):
 
     For a portfolio with positive equity, liquidation targets the maintenance requirement when
     no transaction costs apply. Integer-position constraints may liquidate beyond that boundary.
+    With nonpositive equity, liquidation closes all holdings.
 
     Args:
         * rate (float): the margin interest rate. i.e: 0.05 -> 5%
@@ -3513,27 +3514,21 @@ class Margin(Algo):
             # charge it
             target.adjust(-fee, flow=False, fee=fee)
 
-            port_val = sum(child.value for child in target.children.values())
-            if port_val <= 0:
-                self._last_date = target.now
-                return True
+            equity = target.value
+            if equity <= 0:
+                # A zero marked value can still hide open positions.
+                target.flatten()
+            else:
+                port_val = sum(child.value for child in target.children.values())
+                if port_val > 0 and equity / port_val < self.requirement:
+                    max_value = equity * (1 / self.requirement)
 
-            equity_ratio = target.value / port_val
-            # check and see if we are below our margin requirement
-            if equity_ratio < self.requirement:
-                if target.value <= 0:
-                    for name in list(target.children):
-                        target.close(name)
-                    self._last_date = target.now
-                    return True
-                max_value = target.value * (1 / self.requirement)
-
-                # Sell each holding pro rata and keep the proceeds in the target to repay its margin.
-                # Strategy.allocate would also move a nested target's equity to its parent.
-                deficit = max_value - port_val
-                sales = {name: deficit * child.value / port_val for name, child in target.children.items()}
-                for name, amount in sales.items():
-                    target.allocate(amount, child=name)
+                    # Sell each holding pro rata and keep the proceeds in the target to repay its margin.
+                    # Strategy.allocate would also move a nested target's equity to its parent.
+                    deficit = max_value - port_val
+                    sales = {name: deficit * child.value / port_val for name, child in target.children.items()}
+                    for name, amount in sales.items():
+                        target.allocate(amount, child=name)
 
         # update our date
         self._last_date = target.now
