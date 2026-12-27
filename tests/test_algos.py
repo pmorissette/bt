@@ -4570,7 +4570,13 @@ def test_rebalance_over_time_low_precision_notional(notional_dtype):
 
 @pytest.mark.parametrize(
     ("weight", "capital", "shares"),
-    [(np.float16(0.5), 600.0, 1), (np.float32(0.625), 480.0, 1), (np.float16(0.625), 479.99, 0)],
+    [
+        (np.float16(0.5), 600.0, 1),
+        (np.float32(0.625), 480.0, 1),
+        (np.float16(0.625), 479.99, 0),
+        (np.array(0.5, dtype=np.float16), 600.0, 1),
+        (np.array(0.625, dtype=np.float32), 480.0, 1),
+    ],
 )
 def test_rebalance_over_time_first_order_with_numpy_weights(weight, capital, shares):
     dates = pd.date_range("2020-01-01", periods=3)
@@ -4582,9 +4588,25 @@ def test_rebalance_over_time_first_order_with_numpy_weights(weight, capital, sha
     backtest = bt.Backtest(strategy, prices, initial_capital=capital, integer_positions=True, progress_bar=False)
     backtest.run()
 
-    # The first two plans allocate exactly 100 on day one. The last falls just short of one share.
+    # Only the plan with less capital falls short of one share on day one.
     assert backtest.strategy["x"].positions.loc[dates[0]] == shares
     assert backtest.strategy.values.loc[dates[1]] == pytest.approx(capital + 20.0 * shares)
+
+
+def test_rebalance_over_time_preserves_whole_shares_with_narrow_cash():
+    date = pd.Timestamp("2020-01-01")
+    strategy = bt.Strategy("s", children=[bt.Security("x")])
+    strategy.setup(pd.DataFrame({"x": [1.0]}, index=[date]))
+    strategy.adjust(8192.0)
+    strategy.update(date)
+    strategy.transact(2001.0, "x")
+    strategy.update(date)
+    strategy.temp = {"cash": np.float16(0.3), "weights": {"x": np.float16(0.5)}}
+
+    # The stored cash reserve leaves 5734 to invest. The first phase moves halfway
+    # from 2001 shares to 2867 shares.
+    assert algos.RebalanceOverTime(n=2)(strategy)
+    assert strategy["x"].position == 2434.0
 
 
 def test_rebalance_over_time_supports_sparse_weigh_target():
