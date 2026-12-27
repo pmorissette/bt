@@ -2627,7 +2627,7 @@ class RebalanceOverTime(Algo):
                 if cname in target.children:
                     child = target.children[cname]
                     curr = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
-                dlt = (target_weight - curr) / self._days_left
+                dlt = (_promote_narrow_float(target_weight) - curr) / self._days_left
                 tgt[cname] = curr + dlt
 
             # Rebalance would otherwise close omitted holdings immediately.
