@@ -1895,8 +1895,8 @@ class TargetVol(Algo):
         * temp['weights']
 
     Raises:
-        * ValueError: if an applicable target or the estimated portfolio
-          volatility is non-finite, or if the estimated volatility is zero
+        * ValueError: if an applicable target is non-finite or negative, if the
+          estimated portfolio volatility is non-finite, or if it is zero
           when an applicable non-zero target is requested.
 
     """
@@ -1936,6 +1936,10 @@ class TargetVol(Algo):
         applicable_target_volatilities: list[float] = [target_volatility[k] for k in selected if k in target_volatility]
         if not applicable_target_volatilities:
             return True
+        if not np.isfinite(applicable_target_volatilities).all():
+            raise ValueError("Cannot target a non-finite target volatility")
+        if any(value < 0 for value in applicable_target_volatilities):
+            raise ValueError("Cannot target a negative target volatility")
 
         t0 = target.now - self.lag
         prc = target.universe.loc[t0 - self.lookback : t0, selected]
@@ -1952,9 +1956,6 @@ class TargetVol(Algo):
                 weights = weights.loc[active_columns]
 
         vol = np.sqrt(np.matmul(weights.values.T, np.matmul(covar.values, weights.values)) * self.annualization_factor)
-
-        if not np.isfinite(applicable_target_volatilities).all():
-            raise ValueError("Cannot target a non-finite target volatility")
 
         if not np.isfinite(vol):
             raise ValueError("Cannot target volatility from a non-finite portfolio volatility")
