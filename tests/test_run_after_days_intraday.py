@@ -19,6 +19,17 @@ def test_run_after_days_accepts_prior_timestamp_state():
     assert gate(strategy) is True
 
 
+def test_run_after_days_counts_numpy_intraday_timestamps():
+    bars = pd.DatetimeIndex(["2025-01-02 09:30", "2025-01-02 19:30", "2025-01-03 09:30"])
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"asset": 100.0}, index=bars))
+    gate = bt.algos.RunAfterDays(1)
+
+    for stamp, expected in zip(bars.to_numpy(), [False, False, True], strict=True):
+        strategy.update(stamp)
+        assert gate(strategy) is expected
+
+
 def test_run_after_days_keeps_intraday_positions_in_warmup():
     bars = pd.DatetimeIndex(
         [

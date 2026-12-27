@@ -444,9 +444,11 @@ class RunAfterDays(Algo):
 
     def __call__(self, target):
         now = target.now
+        if isinstance(now, np.datetime64):
+            now = pd.Timestamp(now)
         date = now.date() if isinstance(now, datetime) else now
-        if isinstance(self.last_date, datetime):
-            self.last_date = self.last_date.date()
+        if isinstance(self.last_date, (datetime, np.datetime64)):
+            self.last_date = pd.Timestamp(self.last_date).date()
         if self.days > 0:
             if date != self.last_date:
                 self.days -= 1
