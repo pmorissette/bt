@@ -1270,13 +1270,14 @@ class ScaleWeights(Algo):
         self.scale = scale
 
     def __call__(self, target):
-        scaled = {}
-        for key, weight in target.temp["weights"].items():
-            scale = self.scale
+        scale = self.scale
+        wide_scale = _promote_narrow_float(scale)
+        weights = target.temp["weights"]
+        if wide_scale is scale:
+            scaled = {key: scale * weight for key, weight in weights.items()}
+        else:
             # Avoid narrowing Python weights while preserving NumPy and custom multiplication.
-            if type(weight) in (float, int):
-                scale = _promote_narrow_float(scale)
-            scaled[key] = scale * weight
+            scaled = {key: (wide_scale if type(weight) in (float, int) else scale) * weight for key, weight in weights.items()}
         target.temp["weights"] = scaled
         return True
 
