@@ -4795,7 +4795,7 @@ def test_TargetVol_uses_weight_labels(use_series, target, targets_by_position):
     np.testing.assert_allclose([owned_weights[key] for key in ["a", "b"]], expected, rtol=1e-12)
 
 
-@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, "Float32"])
 @pytest.mark.parametrize("named", [False, True], ids=["direct", "named"])
 def test_TargetVol_narrow_series_reaches_rebalance(dtype, named):
     dates = pd.date_range("2024-01-01", periods=5)
