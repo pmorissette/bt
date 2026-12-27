@@ -3506,11 +3506,6 @@ class Margin(Algo):
         margin = -target.capital
 
         if margin > 0:
-            # get the total value of this portfolio
-            port_val = 0
-            for child in target.children.values():
-                port_val += child.value
-
             # calculate the interest on the margin
             f = math.pow(1 + self._daily_rate(), diff.total_seconds() / 86400) - 1
             fee = margin * f
@@ -3518,9 +3513,19 @@ class Margin(Algo):
             # charge it
             target.adjust(-fee, flow=False, fee=fee)
 
+            port_val = sum(child.value for child in target.children.values())
+            if port_val <= 0:
+                self._last_date = target.now
+                return True
+
             equity_ratio = target.value / port_val
             # check and see if we are below our margin requirement
             if equity_ratio < self.requirement:
+                if target.value <= 0:
+                    for name in list(target.children):
+                        target.close(name)
+                    self._last_date = target.now
+                    return True
                 max_value = target.value * (1 / self.requirement)
 
                 # Sell each holding pro rata and keep the proceeds in the target to repay its margin.

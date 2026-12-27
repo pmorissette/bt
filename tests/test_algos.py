@@ -8134,6 +8134,30 @@ def test_margin_liquidation_keeps_proceeds_in_target(nested):
     assert root.value == pytest.approx(375.0)
 
 
+def test_margin_nonpositive_equity_closes_and_skips_zero_holdings():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 40.0, 100.0]}, index=dates)
+    sleeve = bt.Strategy("sleeve", [algos.RunOnce(), algos.WeighSpecified(a=2.0), algos.Rebalance(), algos.run_always(algos.Margin(0.1, 0.25))], children=["a"])
+    root = bt.Strategy("root", [algos.RunOnce(), algos.WeighSpecified(sleeve=0.1), algos.Rebalance()], children=[sleeve])
+    backtest = bt.Backtest(root, data, initial_capital=1000.0, integer_positions=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        backtest.run()
+    day_rate = 1.1 ** (1.0 / 365.25) - 1.0
+    fee1, fee2 = 100.0 * day_rate, (20.0 + 100.0 * day_rate) * day_rate
+    assert backtest.strategy["sleeve"]["a"].positions.iloc[-2:].tolist() == [0.0, 0.0]
+    assert backtest.strategy["sleeve"].value == pytest.approx(-20.0 - fee1 - fee2)
+    assert backtest.strategy.value == pytest.approx(880.0 - fee1 - fee2)
+    empty = bt.Strategy("empty")
+    empty.setup(data)
+    empty.adjust(-100.0)
+    empty.update(dates[0])
+    margin = algos.Margin(0.1, 0.25)
+    assert margin(empty)
+    empty.update(dates[1])
+    assert margin(empty) and empty.capital == pytest.approx(-100.0 - fee1)
+
+
 def test_corporate_actions():
     dts = pd.date_range("2010-01-01", periods=3)
 
