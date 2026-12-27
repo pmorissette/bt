@@ -1408,7 +1408,8 @@ any other fields the model needs as columns.</p></li>
 <dt class="sig sig-object py" id="bt.algos.StatMultiPeriodReturn">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">StatMultiPeriodReturn</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">lookbacks</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weights=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag=&lt;DateOffset:</span> <span class="pre">days=0&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#StatMultiPeriodReturn"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.StatMultiPeriodReturn" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
-<p>Sets temp[‘stat’] to the weighted average of multiple total returns.</p>
+<p>Sets temp[‘stat’] to the weighted average of multiple total returns.
+Returns False if any valid lookback window contains no price rows.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1439,7 +1440,8 @@ used by default and normalized to sum to one.</p></li>
 <p>Sets temp[‘stat’] with total returns over a given period.</p>
 <p>Sets the ‘stat’ based on the total return of each element in
 temp[‘selected’] over a given lookback period. The total return
-is determined by ffn’s calc_total_return.</p>
+is determined by ffn’s calc_total_return.
+Returns False when a valid lookback window contains no price rows.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
