@@ -6,18 +6,16 @@ from bt import algos
 
 
 @pytest.mark.parametrize("target", [-0.1, {"c1": 0.1, "c2": -0.1}])
-def test_TargetVol_rejects_negative_applicable_target_without_mutating_weights(target):
-    dates = pd.date_range("2025-01-01", periods=5)
-    data = pd.DataFrame(
-        {"c1": [100.0, 102.0, 99.0, 103.0, 100.0],
-         "c2": [100.0, 101.0, 98.0, 104.0, 102.0]}, index=dates
-    )
+@pytest.mark.parametrize("covar_method", ["standard", "ledoit-wolf"])
+def test_TargetVol_rejects_negative_targets_before_estimating_covariance(target, covar_method):
+    date = pd.Timestamp("2025-01-01")
     strategy = bt.Strategy("s")
-    strategy.setup(data)
-    strategy.update(dates[-1])
+    # A single bar cannot support covariance estimation.
+    strategy.setup(pd.DataFrame({"c1": [100.0], "c2": [100.0]}, index=[date]))
+    strategy.update(date)
     weights = {"c1": 0.5, "c2": 0.5}
     strategy.temp["weights"] = weights.copy()
 
     with pytest.raises(ValueError, match="negative target volatility"):
-        algos.TargetVol(target)(strategy)
+        algos.TargetVol(target, covar_method=covar_method)(strategy)
     assert strategy.temp["weights"] == weights
