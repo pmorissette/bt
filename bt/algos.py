@@ -1103,6 +1103,7 @@ class StatTotalReturn(Algo):
     Sets the 'stat' based on the total return of each element in
     temp['selected'] over a given lookback period. The total return
     is determined by ffn's calc_total_return.
+    Returns False when a valid lookback window contains no price rows.
 
     Args:
         * lookback (DateOffset): lookback period.
@@ -1125,11 +1126,13 @@ class StatTotalReturn(Algo):
     def __call__(self, target):
         selected = target.temp["selected"]
         t0 = target.now - self.lag
-        if target.universe[selected].index[0] > t0:
+        dates = target.universe[selected].index
+        if len(dates) == 0 or dates[0] > t0:
             return False
+        loc = target.universe.loc
         start = t0 - self.lookback
-        prc = target.universe.loc[start:t0, selected]
-        if start <= t0 and len(prc) == 0:
+        prc = loc[start:t0, selected]
+        if len(prc) == 0 and pd.Timestamp(start) <= t0:
             return False
         target.temp["stat"] = prc.calc_total_return()
         return True
@@ -1138,6 +1141,7 @@ class StatTotalReturn(Algo):
 class StatMultiPeriodReturn(Algo):
     """
     Sets temp['stat'] to the weighted average of multiple total returns.
+    Returns False if any valid lookback window contains no price rows.
 
     Args:
         * lookbacks (sequence): DateOffset lookback periods.
@@ -1184,7 +1188,7 @@ class StatMultiPeriodReturn(Algo):
         t0 = target.now - self.lag
         universe = target.universe
         prices = universe[selected]
-        if prices.index[0] > t0:
+        if len(prices) == 0 or prices.index[0] > t0:
             return False
 
         # Reuse selected columns to avoid repeating wide-universe indexing for each
@@ -1201,9 +1205,10 @@ class StatMultiPeriodReturn(Algo):
         )
         returns = []
         for lookback in self.lookbacks:
+            loc = prices.loc if use_prices else target.universe.loc
             start = t0 - lookback
-            prc = prices.loc[start:t0] if use_prices else target.universe.loc[start:t0, selected]
-            if start <= t0 and len(prc) == 0:
+            prc = loc[start:t0] if use_prices else loc[start:t0, selected]
+            if len(prc) == 0 and pd.Timestamp(start) <= t0:
                 return False
             returns.append(prc.calc_total_return())
         target.temp["stat"] = pd.concat(returns, axis=1).dot(self.weights)

@@ -3297,7 +3297,7 @@ def test_stat_multi_period_return_empty_lookback_window_returns_false():
     strategy.temp["selected"] = ["c1", "c2"]
 
     algo = algos.StatMultiPeriodReturn(
-        lookbacks=[pd.DateOffset(days=1), pd.DateOffset(days=5)],
+        lookbacks=[pd.DateOffset(days=5), pd.DateOffset(days=1)],
         lag=pd.DateOffset(days=1),
     )
     assert algo(strategy) is False
@@ -3315,6 +3315,50 @@ def test_stat_multi_period_return_empty_lookback_window_returns_false():
     )
     res = bt.run(bt.Backtest(strat, data, progress_bar=False))
     assert res.backtests["mom"].strategy.positions.loc[pd.Timestamp("2024-01-08")].sum() > 0
+
+
+@pytest.mark.parametrize(
+    "make_stat",
+    [
+        algos.StatTotalReturn,
+        lambda lookback: algos.StatMultiPeriodReturn([lookback]),
+    ],
+    ids=["total", "multi_period"],
+)
+@pytest.mark.parametrize("rows", ["within_window", "before_window", "empty"])
+def test_return_stats_accept_string_slice_bounds(make_stat, rows):
+    date = pd.Timestamp("2024-01-08")
+    prices = pd.DataFrame({"a": [100.0, 110.0]}, index=pd.date_range("2024-01-07", periods=2))
+    if rows == "before_window":
+        prices.index -= pd.DateOffset(days=7)
+    elif rows == "empty":
+        prices = prices.iloc[:0]
+
+    calls = []
+
+    class TextOffset:
+        def __rsub__(self, end):
+            calls.append("offset")
+            return (end - pd.DateOffset(days=1)).isoformat()
+
+    class Target:
+        now = date
+        temp = {"selected": ["a"]}
+
+        @property
+        def universe(self):
+            calls.append("universe")
+            return prices
+
+    target = Target()
+    result = make_stat(TextOffset())(target)
+    assert calls == (["universe"] if rows == "empty" else ["universe", "universe", "offset"])
+    if rows == "within_window":
+        assert result is True
+        assert target.temp["stat"]["a"] == pytest.approx(0.1)
+    else:
+        assert result is False
+        assert "stat" not in target.temp
 
 
 def test_stat_multi_period_return():
