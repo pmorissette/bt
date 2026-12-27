@@ -1011,6 +1011,7 @@ class ResolveOnTheRun(Algo):
             - columns set to "on the run" ticker names
             - index set to the timeline for the backtest
             - values are the actual security name to use for the given date
+              An alias with a missing value is dropped from the selection.
 
           Naive dates are read in the time zone of tz-aware price data.
         * include_no_data (bool): Include securities that do not have data?
@@ -1039,7 +1040,8 @@ class ResolveOnTheRun(Algo):
         if not aliases:
             return True
         date = _table_date(on_the_run, target.now)
-        resolved = on_the_run.loc[target.now if date is None else date, aliases].tolist()
+        # An alias has no security while none is on the run, e.g. before the first issue.
+        resolved = on_the_run.loc[target.now if date is None else date, aliases].dropna().tolist()
         prices = target.universe.loc[target.now]
         resolved = _select_by_price(prices, resolved, self.include_no_data, self.include_negative)
         target.temp["selected"] = resolved + [s for s in selected if s not in on_the_run.columns]
