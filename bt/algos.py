@@ -9,6 +9,7 @@ import operator
 import random
 import re
 from collections.abc import Iterator
+from datetime import datetime
 from fractions import Fraction
 
 import numpy as np
@@ -442,13 +443,16 @@ class RunAfterDays(Algo):
         self.last_date = None
 
     def __call__(self, target):
-        date = target.now.date() if target.now is not None else None
+        now = target.now
+        date = now.date() if isinstance(now, datetime) else now
+        if isinstance(self.last_date, datetime):
+            self.last_date = self.last_date.date()
         if self.days > 0:
             if date != self.last_date:
                 self.days -= 1
                 self.last_date = date
             return False
-        return self.last_date is None or date != self.last_date
+        return self.last_date is None or bool(date != self.last_date)
 
 
 class RunIfOutOfBounds(Algo):

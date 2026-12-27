@@ -3,6 +3,22 @@ import pandas as pd
 import bt
 
 
+def test_run_after_days_preserves_strategy_bootstrap_gate():
+    strategy = bt.Strategy("s")
+    assert bt.algos.RunAfterDays(0)(strategy) is True
+    assert bt.algos.RunAfterDays(1)(strategy) is False
+
+
+def test_run_after_days_accepts_prior_timestamp_state():
+    strategy = bt.Strategy("s")
+    gate = bt.algos.RunAfterDays(0)
+    gate.last_date = pd.Timestamp("2025-01-03 09:30")
+    strategy.now = pd.Timestamp("2025-01-03 19:30")
+    assert gate(strategy) is False
+    strategy.now = pd.Timestamp("2025-01-06 09:30")
+    assert gate(strategy) is True
+
+
 def test_run_after_days_keeps_intraday_positions_in_warmup():
     bars = pd.DatetimeIndex(
         [
