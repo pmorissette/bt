@@ -3262,6 +3262,61 @@ def test_stat_total_return():
     assert stat["c2"] == pytest.approx(95.0 / 100 - 1)
 
 
+def test_stat_total_return_empty_lookback_window_returns_false():
+    dates = pd.bdate_range("2024-01-02", "2024-01-12")
+    data = pd.DataFrame(
+        {"c1": np.linspace(100.0, 110.0, len(dates)), "c2": np.linspace(100.0, 105.0, len(dates))},
+        index=dates,
+    )
+    strategy = bt.Strategy("s")
+    strategy.setup(data)
+    # On Monday 2024-01-08, lag=1d & lookback=1d spans [Sat Jan 6, Sun Jan 7] (no trading bars).
+    strategy.update(pd.Timestamp("2024-01-08"))
+    strategy.temp["selected"] = ["c1", "c2"]
+
+    algo = algos.StatTotalReturn(lookback=pd.DateOffset(days=1), lag=pd.DateOffset(days=1))
+    assert algo(strategy) is False
+    assert "stat" not in strategy.temp
+
+    # Empty selection on a non-empty date window must still return True with empty stat.
+    strategy.update(pd.Timestamp("2024-01-09"))
+    strategy.temp["selected"] = []
+    assert algo(strategy) is True
+    assert strategy.temp["stat"].empty
+
+
+def test_stat_multi_period_return_empty_lookback_window_returns_false():
+    dates = pd.bdate_range("2024-01-02", "2024-01-12")
+    data = pd.DataFrame(
+        {"c1": np.linspace(100.0, 110.0, len(dates)), "c2": np.linspace(100.0, 105.0, len(dates))},
+        index=dates,
+    )
+    strategy = bt.Strategy("s")
+    strategy.setup(data)
+    strategy.update(pd.Timestamp("2024-01-08"))
+    strategy.temp["selected"] = ["c1", "c2"]
+
+    algo = algos.StatMultiPeriodReturn(
+        lookbacks=[pd.DateOffset(days=1), pd.DateOffset(days=5)],
+        lag=pd.DateOffset(days=1),
+    )
+    assert algo(strategy) is False
+    assert "stat" not in strategy.temp
+
+    # End-to-end backtest skips the Monday gap without crashing or liquidating holdings.
+    strat = bt.Strategy(
+        "mom",
+        [
+            algos.SelectAll(),
+            algos.SelectMomentum(1, lookback=pd.DateOffset(days=1), lag=pd.DateOffset(days=1)),
+            algos.WeighEqually(),
+            algos.Rebalance(),
+        ],
+    )
+    res = bt.run(bt.Backtest(strat, data, progress_bar=False))
+    assert res.backtests["mom"].strategy.positions.loc[pd.Timestamp("2024-01-08")].sum() > 0
+
+
 def test_stat_multi_period_return():
     dts = pd.date_range("2010-01-01", periods=5)
     data = pd.DataFrame(

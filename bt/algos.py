@@ -1127,7 +1127,10 @@ class StatTotalReturn(Algo):
         t0 = target.now - self.lag
         if target.universe[selected].index[0] > t0:
             return False
-        prc = target.universe.loc[t0 - self.lookback : t0, selected]
+        start = t0 - self.lookback
+        prc = target.universe.loc[start:t0, selected]
+        if start <= t0 and len(prc) == 0:
+            return False
         target.temp["stat"] = prc.calc_total_return()
         return True
 
@@ -1187,7 +1190,7 @@ class StatMultiPeriodReturn(Algo):
         # Reuse selected columns to avoid repeating wide-universe indexing for each
         # lookback. Other inputs retain observable selector, offset, and universe reads.
         # Metadata-bearing columns also retain per-lookup pandas warnings.
-        if (
+        use_prices = (
             type(target) in (bt.Strategy, bt.FixedIncomeStrategy)
             and type(universe) is pd.DataFrame
             and not isinstance(universe.columns, (pd.MultiIndex, pd.CategoricalIndex))
@@ -1195,10 +1198,14 @@ class StatMultiPeriodReturn(Algo):
             and all(type(label) is str for label in selected)
             and type(self.lookbacks) is list
             and all(type(lookback) is pd.DateOffset for lookback in self.lookbacks)
-        ):
-            returns = [prices.loc[t0 - lookback : t0].calc_total_return() for lookback in self.lookbacks]
-        else:
-            returns = [target.universe.loc[t0 - lookback : t0, selected].calc_total_return() for lookback in self.lookbacks]
+        )
+        returns = []
+        for lookback in self.lookbacks:
+            start = t0 - lookback
+            prc = prices.loc[start:t0] if use_prices else target.universe.loc[start:t0, selected]
+            if start <= t0 and len(prc) == 0:
+                return False
+            returns.append(prc.calc_total_return())
         target.temp["stat"] = pd.concat(returns, axis=1).dot(self.weights)
         return True
 
