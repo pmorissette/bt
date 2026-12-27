@@ -2234,6 +2234,75 @@ def test_scale_weights():
     assert s.temp["weights"] == pytest.approx({"c1": -0.25, "c2": 0.2, "c3": 0})
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_scale_weights_preserves_python_and_numpy_products(dtype):
+    strategy = bt.Strategy("s")
+    factor = dtype(1)
+    weights = {"a": 1 / 3, "b": np.float16(1 / 3)}
+    strategy.temp["weights"] = weights
+    assert algos.ScaleWeights(factor)(strategy)
+
+    # Compare in Python precision so equality cannot round the expected third.
+    # The NumPy pair must still use its native product dtype.
+    scaled = strategy.temp["weights"]
+    assert float(scaled["a"]) == 1 / 3
+    assert type(scaled["b"]) is dtype
+    assert scaled["b"] == weights["b"]
+    assert scaled is not weights
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_scale_weights_preserves_equal_allocations(dtype):
+    dates = pd.date_range("2024-01-01", periods=2)
+    names = ["a", "b", "c"]
+    prices = pd.DataFrame([[10.0] * 3, [11.0] * 3], index=dates, columns=names)
+    strategy = bt.Strategy(
+        "s",
+        [algos.RunOnce(), algos.SelectAll(), algos.WeighEqually(), algos.ScaleWeights(dtype(1)), algos.Rebalance()],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=30000, progress_bar=False)
+    backtest.run()
+
+    # A neutral factor must preserve each third of the account, including the last share.
+    assert backtest.strategy.positions.loc[dates[0], names].tolist() == [1000] * 3
+    assert backtest.strategy.capital == 0
+    assert backtest.strategy.value == 33000
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_scale_weights_preserves_short_notional(dtype):
+    dates = pd.date_range("2024-01-01", periods=2)
+    names = ["a", "b", "c"]
+    prices = pd.DataFrame([[0.90] * 3, [0.91] * 3], index=dates, columns=names)
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [
+            algos.RunOnce(),
+            algos.SelectAll(),
+            algos.WeighEqually(),
+            algos.ScaleWeights(dtype(-1)),
+            algos.SetNotional("notionals"),
+            algos.Rebalance(),
+        ],
+        children=[bt.FixedIncomeSecurity(name) for name in names],
+    )
+    notionals = pd.Series(300000.0, index=dates)
+    backtest = bt.Backtest(
+        strategy,
+        prices,
+        initial_capital=0,
+        integer_positions=False,
+        additional_data={"notionals": notionals},
+        progress_bar=False,
+    )
+    backtest.run()
+
+    # Negating equal weights reverses each position. A one-cent rise costs 3000.
+    assert backtest.strategy.positions.loc[dates[0], names].tolist() == [-100000] * 3
+    assert backtest.strategy.notional_value == 300000
+    assert backtest.strategy.value == pytest.approx(-3000, abs=1e-8, rel=0)
+
+
 def test_select_has_data():
     algo = algos.SelectHasData(min_count=3, lookback=pd.DateOffset(days=3))
 
