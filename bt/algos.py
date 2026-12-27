@@ -1952,6 +1952,10 @@ class TargetVol(Algo):
 
         for k in selected:
             if k in target_volatility:
+                # The covariance selector or a previous write can replace the weights.
+                live_weights = target.temp["weights"]
+                if type(live_weights) is pd.Series and live_weights.dtype in (np.float16, np.float32):
+                    target.temp["weights"] = live_weights.astype(float)
                 weight = target.temp["weights"][k]
                 value = target_volatility[k]
                 # NumPy 2 can narrow a Python weight to the target's precision.

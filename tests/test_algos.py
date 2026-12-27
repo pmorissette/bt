@@ -4795,6 +4795,57 @@ def test_TargetVol_uses_weight_labels(use_series, target, targets_by_position):
     np.testing.assert_allclose([owned_weights[key] for key in ["a", "b"]], expected, rtol=1e-12)
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("named", [False, True], ids=["direct", "named"])
+def test_TargetVol_narrow_series_reaches_rebalance(dtype, named):
+    dates = pd.date_range("2024-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 99.0, 108.9]}, index=dates)
+    targets = pd.DataFrame({"a": [0.5]}, index=dates[3:4], dtype=dtype)
+    original = targets.copy()
+    strategy = bt.Strategy(
+        "s",
+        [algos.WeighTarget("targets" if named else targets), algos.TargetVol(0.08, annualization_factor=1), algos.Rebalance()],
+    )
+    backtest = bt.Backtest(
+        strategy,
+        prices,
+        initial_capital=99000,
+        integer_positions=False,
+        additional_data={"targets": targets} if named else None,
+        progress_bar=False,
+    )
+    backtest.run()
+
+    # Returns of 0.1, -0.1 and 0 give the half allocation a volatility of 0.05.
+    # Scaling to 0.08 requires a weight of 0.8, which neither narrow dtype stores exactly.
+    assert backtest.strategy["a"].position == pytest.approx(800, rel=1e-12)
+    assert backtest.strategy.capital == pytest.approx(19800, rel=1e-12)
+    assert backtest.strategy.value == pytest.approx(106920, rel=1e-12)
+    pd.testing.assert_frame_equal(targets, original)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_TargetVol_preserves_replacement_of_narrow_weights(dtype):
+    dates = pd.date_range("2024-01-01", periods=4)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"a": [100.0, 150.0, 75.0, 75.0], "b": 100.0}, index=dates))
+    strategy.update(dates[-1])
+    strategy.temp["weights"] = pd.Series({"a": 0.75, "b": 0.25}, dtype=dtype)
+    replacement = {"a": 0.375, "b": 0.625}
+
+    class ReplacingTargetVol(algos.TargetVol):
+        def __getattribute__(self, name):
+            if name == "covar_method":
+                strategy.temp["weights"] = replacement
+            return super().__getattribute__(name)
+
+    # Estimate volatility from the original 0.75 exposure to a, then scale the
+    # live 0.375 weight by 0.125 / 0.375. The omitted b must retain its new weight.
+    assert ReplacingTargetVol({"a": 0.125}, annualization_factor=1)(strategy)
+    assert strategy.temp["weights"] is replacement
+    assert replacement == pytest.approx({"a": 0.125, "b": 0.625})
+
+
 @pytest.mark.parametrize("target", [0.1, {"a": 0.1, "b": 0.1}])
 def test_TargetVol_native_series_reaches_rebalance(target):
     prices = _target_vol_label_prices()
