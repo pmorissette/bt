@@ -2613,7 +2613,7 @@ class RebalanceOverTime(Algo):
             # Normalize NAV weights to the investable-slice units Rebalance expects.
             scale = 1.0
             if "cash" in target.temp and not target.fixed_income:
-                scale -= target.temp["cash"]
+                scale -= _promote_narrow_float(target.temp["cash"])
                 # Full cash delegates to Rebalance's immediate close without division.
                 if scale == 0.0:
                     scale = 1.0
@@ -2623,11 +2623,13 @@ class RebalanceOverTime(Algo):
             tgt = {}
             # Read mapping entries by key and preserve their supplied order.
             for cname, target_weight in self._weights.items():
+                if isinstance(target_weight, np.ndarray) and target_weight.ndim == 0:
+                    target_weight = target_weight[()]
                 curr = 0.0
                 if cname in target.children:
                     child = target.children[cname]
                     curr = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
-                dlt = (target_weight - curr) / self._days_left
+                dlt = (_promote_narrow_float(target_weight) - curr) / self._days_left
                 tgt[cname] = curr + dlt
 
             # Rebalance would otherwise close omitted holdings immediately.
