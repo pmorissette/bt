@@ -9,6 +9,7 @@ import operator
 import random
 import re
 from collections.abc import Iterator
+from datetime import datetime
 from fractions import Fraction
 
 import numpy as np
@@ -417,7 +418,8 @@ class RunAfterDays(Algo):
     """
     Returns True after a specific number of 'warmup' trading days have passed
 
-    Repeated calls on the same date count as one trading day.
+    Repeated calls and intraday bars on the same calendar date count as one
+    trading day. Dates use the time zone of the input timestamps, if any.
     To count each daily bar during warmup and then trade monthly, place
     ``RunAfterDays(5)`` before ``RunMonthly()`` in the stack. With the
     monthly filter first, only dates that pass the filter count toward warmup.
@@ -441,12 +443,18 @@ class RunAfterDays(Algo):
         self.last_date = None
 
     def __call__(self, target):
+        now = target.now
+        if isinstance(now, np.datetime64):
+            now = pd.Timestamp(now)
+        date = now.date() if isinstance(now, datetime) else now
+        if isinstance(self.last_date, (datetime, np.datetime64)):
+            self.last_date = pd.Timestamp(self.last_date).date()
         if self.days > 0:
-            if target.now != self.last_date:
+            if date != self.last_date:
                 self.days -= 1
-                self.last_date = target.now
+                self.last_date = date
             return False
-        return self.last_date is None or bool(target.now != self.last_date)
+        return self.last_date is None or bool(date != self.last_date)
 
 
 class RunIfOutOfBounds(Algo):
