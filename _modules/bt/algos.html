@@ -3218,7 +3218,7 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># Normalize NAV weights to the investable-slice units Rebalance expects.</span>
             <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
             <span class="k">if</span> <span class="s2">"cash"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span><span class="p">:</span>
-                <span class="n">scale</span> <span class="o">-=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"cash"</span><span class="p">]</span>
+                <span class="n">scale</span> <span class="o">-=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"cash"</span><span class="p">])</span>
                 <span class="c1"># Full cash delegates to Rebalance's immediate close without division.</span>
                 <span class="k">if</span> <span class="n">scale</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
                     <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
@@ -3228,11 +3228,13 @@ window.runMermaid = runMermaid;</script>
             <span class="n">tgt</span> <span class="o">=</span> <span class="p">{}</span>
             <span class="c1"># Read mapping entries by key and preserve their supplied order.</span>
             <span class="k">for</span> <span class="n">cname</span><span class="p">,</span> <span class="n">target_weight</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target_weight</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="ow">and</span> <span class="n">target_weight</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="n">target_weight</span> <span class="o">=</span> <span class="n">target_weight</span><span class="p">[()]</span>
                 <span class="n">curr</span> <span class="o">=</span> <span class="mf">0.0</span>
                 <span class="k">if</span> <span class="n">cname</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
                     <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">cname</span><span class="p">]</span>
                     <span class="n">curr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">notional_value</span><span class="p">)</span> <span class="o">/</span> <span class="n">notional_base</span> <span class="k">if</span> <span class="n">notional_base</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">/</span> <span class="n">scale</span>
-                <span class="n">dlt</span> <span class="o">=</span> <span class="p">(</span><span class="n">target_weight</span> <span class="o">-</span> <span class="n">curr</span><span class="p">)</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span>
+                <span class="n">dlt</span> <span class="o">=</span> <span class="p">(</span><span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target_weight</span><span class="p">)</span> <span class="o">-</span> <span class="n">curr</span><span class="p">)</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span>
                 <span class="n">tgt</span><span class="p">[</span><span class="n">cname</span><span class="p">]</span> <span class="o">=</span> <span class="n">curr</span> <span class="o">+</span> <span class="n">dlt</span>
 
             <span class="c1"># Rebalance would otherwise close omitted holdings immediately.</span>
@@ -4122,6 +4124,7 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    For a portfolio with positive equity, liquidation targets the maintenance requirement when</span>
 <span class="sd">    no transaction costs apply. Integer-position constraints may liquidate beyond that boundary.</span>
+<span class="sd">    With nonpositive equity, liquidation closes all holdings.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * rate (float): the margin interest rate. i.e: 0.05 -&gt; 5%</span>
@@ -4150,11 +4153,6 @@ window.runMermaid = runMermaid;</script>
         <span class="n">margin</span> <span class="o">=</span> <span class="o">-</span><span class="n">target</span><span class="o">.</span><span class="n">capital</span>
 
         <span class="k">if</span> <span class="n">margin</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="c1"># get the total value of this portfolio</span>
-            <span class="n">port_val</span> <span class="o">=</span> <span class="mi">0</span>
-            <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-                <span class="n">port_val</span> <span class="o">+=</span> <span class="n">child</span><span class="o">.</span><span class="n">value</span>
-
             <span class="c1"># calculate the interest on the margin</span>
             <span class="n">f</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">pow</span><span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_daily_rate</span><span class="p">(),</span> <span class="n">diff</span><span class="o">.</span><span class="n">total_seconds</span><span class="p">()</span> <span class="o">/</span> <span class="mi">86400</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span>
             <span class="n">fee</span> <span class="o">=</span> <span class="n">margin</span> <span class="o">*</span> <span class="n">f</span>
@@ -4162,17 +4160,21 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># charge it</span>
             <span class="n">target</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="o">-</span><span class="n">fee</span><span class="p">,</span> <span class="n">flow</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">fee</span><span class="o">=</span><span class="n">fee</span><span class="p">)</span>
 
-            <span class="n">equity_ratio</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="n">port_val</span>
-            <span class="c1"># check and see if we are below our margin requirement</span>
-            <span class="k">if</span> <span class="n">equity_ratio</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">:</span>
-                <span class="n">max_value</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">)</span>
+            <span class="n">equity</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">value</span>
+            <span class="k">if</span> <span class="n">equity</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="c1"># A zero marked value can still hide open positions.</span>
+                <span class="n">target</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">port_val</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">value</span> <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+                <span class="k">if</span> <span class="n">port_val</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">equity</span> <span class="o">/</span> <span class="n">port_val</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">:</span>
+                    <span class="n">max_value</span> <span class="o">=</span> <span class="n">equity</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">requirement</span><span class="p">)</span>
 
-                <span class="c1"># Sell each holding pro rata and keep the proceeds in the target to repay its margin.</span>
-                <span class="c1"># Strategy.allocate would also move a nested target's equity to its parent.</span>
-                <span class="n">deficit</span> <span class="o">=</span> <span class="n">max_value</span> <span class="o">-</span> <span class="n">port_val</span>
-                <span class="n">sales</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">deficit</span> <span class="o">*</span> <span class="n">child</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="n">port_val</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">amount</span> <span class="ow">in</span> <span class="n">sales</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                    <span class="n">target</span><span class="o">.</span><span class="n">allocate</span><span class="p">(</span><span class="n">amount</span><span class="p">,</span> <span class="n">child</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
+                    <span class="c1"># Sell each holding pro rata and keep the proceeds in the target to repay its margin.</span>
+                    <span class="c1"># Strategy.allocate would also move a nested target's equity to its parent.</span>
+                    <span class="n">deficit</span> <span class="o">=</span> <span class="n">max_value</span> <span class="o">-</span> <span class="n">port_val</span>
+                    <span class="n">sales</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">deficit</span> <span class="o">*</span> <span class="n">child</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="n">port_val</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+                    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">amount</span> <span class="ow">in</span> <span class="n">sales</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                        <span class="n">target</span><span class="o">.</span><span class="n">allocate</span><span class="p">(</span><span class="n">amount</span><span class="p">,</span> <span class="n">child</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
 
         <span class="c1"># update our date</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_last_date</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>

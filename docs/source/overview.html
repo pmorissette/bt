@@ -347,7 +347,8 @@ existing positions and leaves it in cash.</p>
 <p>Model margin lending by periodically charging interest and liquidating a leveraged long
 portfolio when it falls below a specified maintenance requirement.</p>
 <p>For a portfolio with positive equity, liquidation targets the maintenance requirement when
-no transaction costs apply. Integer-position constraints may liquidate beyond that boundary.</p>
+no transaction costs apply. Integer-position constraints may liquidate beyond that boundary.
+With nonpositive equity, liquidation closes all holdings.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
