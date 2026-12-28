@@ -42,6 +42,8 @@ def _promote_narrow_float(value):
         return value
     if type(value) in (np.float16, np.float32):
         return float(value)
+    if type(value) is np.ndarray and value.ndim == 0 and value.dtype.type in (np.float16, np.float32):
+        return float(value)
     return value
 
 
