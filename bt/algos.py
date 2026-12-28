@@ -1180,6 +1180,8 @@ class StatMultiPeriodReturn(Algo):
             raise ValueError("weights must be non-negative")
         if weight_sum == 0:
             raise ValueError("weights must not sum to zero")
+        # Normalization can underflow a positive weight to zero.
+        self._active_lookbacks = [np.any(weight) for weight in weights]
         self.weights = weights / weight_sum
         self.lag = lag
 
@@ -1205,8 +1207,8 @@ class StatMultiPeriodReturn(Algo):
         )
         returns = []
         active_weights = []
-        for lookback, weight in zip(self.lookbacks, self.weights):
-            if weight == 0:
+        for lookback, weight, active in zip(self.lookbacks, self.weights, self._active_lookbacks):
+            if not active:
                 continue
             loc = prices.loc if use_prices else target.universe.loc
             start = t0 - lookback
