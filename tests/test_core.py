@@ -340,6 +340,87 @@ def test_node_members():
     assert s2 in actual
 
 
+def test_node_to_dot_preserves_repeated_names():
+    """The two SPY leaves belong to different sleeves and neither is the root."""
+    tree = Strategy("SPY", children=[Strategy(name, children=[bt.Security("SPY")]) for name in ("left", "right")])
+    graph = tree.to_dot()
+    assert graph == copy.deepcopy(tree).to_dot()
+    assert graph == f"digraph {{\n{tree.to_dot(False)}\n}}"
+
+    # Follow the edges by ID so repeated labels cannot hide a shared leaf.
+    lines = [line.strip() for line in graph.splitlines()[1:-1]]
+    labels = dict(line.split(" ", 1) for line in lines if " -> " not in line)
+    edges = [line.split(" -> ") for line in lines if " -> " in line]
+    assert len(labels) == 5
+    assert len(edges) == 4
+    root = next(parent for parent, child in edges if labels[child] == '[label="left"]')
+    assert labels[root] == '[label="SPY"]'
+    sleeves = {child for parent, child in edges if parent == root}
+    assert {labels[key] for key in sleeves} == {'[label="left"]', '[label="right"]'}
+    leaves = {child for parent, child in edges if parent in sleeves}
+    assert len(leaves) == 2
+    assert root not in leaves
+    assert all(labels[leaf] == '[label="SPY"]' for leaf in leaves)
+    for sleeve in sleeves:
+        assert sum(parent == sleeve for parent, _ in edges) == 1
+
+
+def test_node_to_dot_preserves_isolated_escaped_label():
+    """A lone node needs a declaration, and a literal backslash must not expand as a DOT escape."""
+    tree = Strategy(r'fund "A" \N')
+    body = tree.to_dot(False)
+    assert tree.to_dot() == f"digraph {{\n{body}\n}}"
+    assert body.strip().endswith(r'[label="fund \"A\" \\N"]')
+
+
+def test_node_to_dot_escapes_nul_in_label():
+    assert "\x00" not in Strategy("fund\x00").to_dot()
+
+
+def test_node_to_dot_exports_a_shallow_copy_of_a_branch():
+    tree = Strategy("fund", children=[Strategy("sleeve", children=[bt.Security("SPY")])])
+    branch = tree["sleeve"]
+    assert copy.copy(branch).to_dot() == branch.to_dot()
+
+
+def test_node_to_dot_distinguishes_fragments_from_different_trees():
+    left = Strategy("left", children=[bt.Security("SPY")])
+    right = Strategy("right", children=[bt.Security("SPY")])
+    declarations = [line.strip().split()[0] for tree in (left, right) for line in tree.to_dot(False).splitlines() if "[label=" in line]
+    assert len(set(declarations)) == 4
+
+
+def test_node_to_dot_preserves_child_overrides():
+    class StyledSecurity(bt.Security):
+        def to_dot(self, root=True):
+            return super().to_dot(root) + "\n\t// custom child output"
+
+    tree = Strategy("fund", children=[StyledSecurity("SPY")])
+    assert "// custom child output" in tree.to_dot()
+
+
+def test_node_to_dot_connects_child_with_custom_declaration():
+    class StyledSecurity(bt.Security):
+        def to_dot(self, root=True):
+            return '\t"SPY" [color=red]'
+
+    tree = Strategy("fund", children=[StyledSecurity("SPY")])
+    assert ' -> "SPY"\n' in tree.to_dot()
+
+
+def test_node_to_dot_keeps_ids_short_for_long_names():
+    tree = Strategy("fund", children=[bt.Security("x" * 10000)])
+    edge = next(line.strip() for line in tree.to_dot().splitlines() if " -> " in line)
+    assert len(edge) < 256
+
+
+def test_node_to_dot_distinguishes_renamed_siblings():
+    tree = Strategy("fund", children=[bt.Security("SPY"), bt.Security("QQQ")])
+    tree["QQQ"].name = "SPY"
+    leaves = {line.partition(" -> ")[2] for line in tree.to_dot().splitlines() if " -> " in line}
+    assert len(leaves) == 2
+
+
 def test_node_full_name():
     s1 = SecurityBase("s1")
     s2 = SecurityBase("s2")

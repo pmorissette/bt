@@ -4,6 +4,7 @@ Contains the core building blocks of the framework.
 
 import math
 from copy import deepcopy
+from hashlib import sha256
 from inspect import getattr_static
 from operator import attrgetter
 from types import MemberDescriptorType
@@ -426,14 +427,40 @@ class Node:
     def __repr__(self):
         return f"<{self.__class__.__name__} {self.full_name}>"
 
+    def _dot_id(self):
+        names = []
+        node = self
+        while node.parent is not node:
+            parent = node.parent
+            name = node.name
+            if parent.children.get(name) is not node:
+                # Keep the registered path if the node was renamed.
+                name = next((key for key, child in parent.children.items() if child is node), name)
+            names.append(name)
+            node = parent
+        names.append(node.name)
+        # Keep IDs stable across exports and within Graphviz's token length limit.
+        path = ascii(tuple(reversed(names))).encode("ascii")
+        return "n" + sha256(path).hexdigest()
+
+    def _dot_label(self):
+        return str(self.name or repr(self)).replace("\x00", r"\x00").replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
+
     def to_dot(self, root=True):
         """
         Represent the node structure in DOT format.
         """
-        name = lambda x: x.name or repr(self)
-        edges = "\n".join(f'\t"{name(self)}" -> "{name(c)}"' for c in self.children.values())
-        below = "\n".join(c.to_dot(False) for c in self.children.values())
-        body = f"{edges}\n{below}".rstrip()
+        identifier = self._dot_id()
+        lines = [f'\t{identifier} [label="{self._dot_label()}"]']
+        for child in self.children.values():
+            child_id = child._dot_id()
+            child_body = child.to_dot(False)
+            if not child_body.startswith(f"\t{child_id} [") and f"\n\t{child_id} [" not in child_body:
+                # Older overrides can declare the child under its name.
+                child_id = f'"{child._dot_label()}"'
+            lines.append(f"\t{identifier} -> {child_id}")
+            lines.append(child_body)
+        body = "\n".join(lines)
         if root:
             return f"digraph {{\n{body}\n}}"
         return body
