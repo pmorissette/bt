@@ -575,6 +575,67 @@ def test_run_if_out_of_bounds():
     assert algo(s)
 
 
+@pytest.mark.parametrize("route", ["specified", "table"])
+@pytest.mark.parametrize("initial, expected", [(5051, 5000), (5049, 5049), (4949, 5000), (4951, 4951)])
+def test_run_if_out_of_bounds_preserves_narrow_target_drift(route, initial, expected):
+    """Trade beyond 1% of 5000 shares (51 shares) and hold inside it (49 shares)."""
+    dates = pd.date_range("2026-01-05", periods=3)
+    prices = pd.DataFrame({"A": [1.0, 1.0, 2.0]}, index=dates)
+    if route == "specified":
+        weights = algos.WeighSpecified(A=np.float16(0.5))
+    else:
+        weights = algos.WeighTarget(pd.DataFrame({"A": [0.5]}, index=dates[1:2], dtype=np.float16))
+
+    def seed_position(strategy):
+        if strategy.now == dates[0]:
+            strategy.transact(initial, "A")
+        return strategy.now == dates[1]
+
+    strategy = bt.Strategy("s", [seed_position, weights, algos.RunIfOutOfBounds(0.01), algos.Rebalance()])
+    test = bt.Backtest(strategy, prices, initial_capital=10000, integer_positions=False, progress_bar=False)
+    test.run()
+
+    assert test.strategy["A"].positions.loc[dates[1]] == pytest.approx(expected, rel=0, abs=1e-10)
+    assert test.strategy.capital == pytest.approx(10000 - expected, rel=0, abs=1e-10)
+    assert test.strategy.value == pytest.approx(10000 + expected, rel=0, abs=1e-10)
+
+
+def test_run_if_out_of_bounds_matches_narrow_cash_reserve():
+    """A fully invested slice should stay in bounds even with zero tolerance."""
+    date = pd.Timestamp("2026-01-05")
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": [1.0]}, index=[date]))
+    strategy.adjust(8192.0)
+    strategy.update(date)
+    strategy.temp = {"weights": {"A": np.float64(1.0)}, "cash": np.float16(0.3)}
+
+    # The stored reserve is exactly 2458 of 8192. A float64 weight exposes the
+    # two-share error if the cash complement rounds before multiplication.
+    assert algos.Rebalance()(strategy)
+    assert strategy["A"].position == 5734
+    assert strategy.capital == 2458
+    assert not algos.RunIfOutOfBounds(0.0)(strategy)
+
+
+@pytest.mark.parametrize("gap, should_trade", [(82, False), (83, True), (84, True)])
+def test_run_if_out_of_bounds_preserves_narrow_cash_drift(gap, should_trade):
+    """Only cash exceeds the limit. Rounding 83 units to 82 would suppress the trade."""
+    date = pd.Timestamp("2026-01-05")
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": [1.0], "B": [1.0]}, index=[date]))
+    strategy.adjust(8192.0)
+    strategy.update(date)
+    strategy.transact(8539, "A")
+    strategy.transact(-2805 - gap, "B")
+    strategy.update(date)
+    strategy.temp = {"weights": {"A": np.float16(1.5), "B": np.float16(-0.5)}, "cash": np.float16(0.3)}
+
+    # The targets are 8601 and -2867 shares. Both drifts stay inside the limit
+    # while the cash balance crosses it by one unit.
+    assert strategy.capital == 2458 + gap
+    assert algos.RunIfOutOfBounds(82 / 8192)(strategy) is should_trade
+
+
 @pytest.mark.parametrize(
     ("initial_targets", "next_targets", "current_weight", "target_weight", "should_run", "expected_position"),
     [

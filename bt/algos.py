@@ -510,7 +510,7 @@ class RunIfOutOfBounds(Algo):
         targets = target.temp["weights"]
         target_scale = 1.0
         if "cash" in target.temp and not target.fixed_income:
-            target_scale -= target.temp["cash"]
+            target_scale -= _promote_narrow_float(target.temp["cash"])
         # Rebalance sizes FI targets on the requested base; compare current holdings on it too.
         notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
 
@@ -520,7 +520,7 @@ class RunIfOutOfBounds(Algo):
             if cname in target.children:
                 child = target.children[cname]
                 current_weight = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight
-            target_weight = targets.get(cname, 0.0) * target_scale
+            target_weight = _promote_narrow_float(targets.get(cname, 0.0)) * target_scale
             if target_weight == 0:
                 if current_weight != 0:
                     return True
@@ -533,7 +533,7 @@ class RunIfOutOfBounds(Algo):
             value = target.value
             if is_zero(value):
                 return not is_zero(target.capital)
-            cash_deviation = abs(target.capital / value - target.temp["cash"])
+            cash_deviation = abs(target.capital / value - _promote_narrow_float(target.temp["cash"]))
             if cash_deviation > self.tolerance:
                 return True
 
