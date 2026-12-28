@@ -340,6 +340,39 @@ def test_node_members():
     assert s2 in actual
 
 
+def test_node_to_dot_preserves_repeated_names():
+    """The two SPY leaves belong to different sleeves and neither is the root."""
+    tree = Strategy("SPY", children=[Strategy(name, children=[bt.Security("SPY")]) for name in ("left", "right")])
+    graph = tree.to_dot()
+    assert graph == copy.deepcopy(tree).to_dot()
+    assert graph == f"digraph {{\n{tree.to_dot(False)}\n}}"
+
+    # Follow the edges by ID so repeated labels cannot hide a shared leaf.
+    lines = [line.strip() for line in graph.splitlines()[1:-1]]
+    labels = dict(line.split(" ", 1) for line in lines if " -> " not in line)
+    edges = [line.split(" -> ") for line in lines if " -> " in line]
+    assert len(labels) == 5
+    assert len(edges) == 4
+    root = next(parent for parent, child in edges if labels[child] == '[label="left"]')
+    assert labels[root] == '[label="SPY"]'
+    sleeves = {child for parent, child in edges if parent == root}
+    assert {labels[key] for key in sleeves} == {'[label="left"]', '[label="right"]'}
+    leaves = {child for parent, child in edges if parent in sleeves}
+    assert len(leaves) == 2
+    assert root not in leaves
+    assert all(labels[leaf] == '[label="SPY"]' for leaf in leaves)
+    for sleeve in sleeves:
+        assert sum(parent == sleeve for parent, _ in edges) == 1
+
+
+def test_node_to_dot_preserves_isolated_escaped_label():
+    """A lone node needs a declaration, and a literal backslash must not expand as a DOT escape."""
+    tree = Strategy(r'fund "A" \N')
+    body = tree.to_dot(False)
+    assert tree.to_dot() == f"digraph {{\n{body}\n}}"
+    assert body.strip().endswith(r'[label="fund \"A\" \\N"]')
+
+
 def test_node_full_name():
     s1 = SecurityBase("s1")
     s2 = SecurityBase("s2")

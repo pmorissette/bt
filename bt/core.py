@@ -428,10 +428,18 @@ class Node:
         """
         Represent the node structure in DOT format.
         """
-        name = lambda x: x.name or repr(self)
-        edges = "\n".join(f'\t"{name(self)}" -> "{name(c)}"' for c in self.children.values())
-        below = "\n".join(c.to_dot(False) for c in self.children.values())
-        body = f"{edges}\n{below}".rstrip()
+        # Number nodes across the tree so separately exported branches can be combined.
+        members = self.members
+        tree = members if self is self.root else self.root.members
+        identifiers = {id(node): index for index, node in enumerate(tree)}
+        lines = []
+        for node in members:
+            key = identifiers[id(node)]
+            label = str(node.name or repr(node)).replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
+            lines.append(f'\tn{key} [label="{label}"]')
+            for child in node.children.values():
+                lines.append(f"\tn{key} -> n{identifiers[id(child)]}")
+        body = "\n".join(lines)
         if root:
             return f"digraph {{\n{body}\n}}"
         return body
