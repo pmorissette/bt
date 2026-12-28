@@ -4,6 +4,7 @@ Contains the core building blocks of the framework.
 
 import math
 from copy import deepcopy
+from hashlib import sha256
 from inspect import getattr_static
 from operator import attrgetter
 from types import MemberDescriptorType
@@ -425,24 +426,38 @@ class Node:
         return f"<{self.__class__.__name__} {self.full_name}>"
 
     def _dot_id(self):
-        names = [self.name]
+        names = []
         node = self
         while node.parent is not node:
-            node = node.parent
-            names.append(node.name)
-        # Encode the path without treating separators in names as path boundaries.
-        return "n" + ascii(tuple(reversed(names))).encode("ascii").hex()
+            parent = node.parent
+            name = node.name
+            if parent.children.get(name) is not node:
+                # Keep the registered path if the node was renamed.
+                name = next((key for key, child in parent.children.items() if child is node), name)
+            names.append(name)
+            node = parent
+        names.append(node.name)
+        # Keep IDs stable across exports and within Graphviz's token length limit.
+        path = ascii(tuple(reversed(names))).encode("ascii")
+        return "n" + sha256(path).hexdigest()
+
+    def _dot_label(self):
+        return str(self.name or repr(self)).replace("\x00", r"\x00").replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
 
     def to_dot(self, root=True):
         """
         Represent the node structure in DOT format.
         """
         identifier = self._dot_id()
-        label = str(self.name or repr(self)).replace("\x00", r"\x00").replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
-        lines = [f'\t{identifier} [label="{label}"]']
+        lines = [f'\t{identifier} [label="{self._dot_label()}"]']
         for child in self.children.values():
-            lines.append(f"\t{identifier} -> {child._dot_id()}")
-            lines.append(child.to_dot(False))
+            child_id = child._dot_id()
+            child_body = child.to_dot(False)
+            if not child_body.startswith(f"\t{child_id} [") and f"\n\t{child_id} [" not in child_body:
+                # Older overrides can declare the child under its name.
+                child_id = f'"{child._dot_label()}"'
+            lines.append(f"\t{identifier} -> {child_id}")
+            lines.append(child_body)
         body = "\n".join(lines)
         if root:
             return f"digraph {{\n{body}\n}}"

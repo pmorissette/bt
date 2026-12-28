@@ -399,6 +399,28 @@ def test_node_to_dot_preserves_child_overrides():
     assert "// custom child output" in tree.to_dot()
 
 
+def test_node_to_dot_connects_child_with_custom_declaration():
+    class StyledSecurity(bt.Security):
+        def to_dot(self, root=True):
+            return '\t"SPY" [color=red]'
+
+    tree = Strategy("fund", children=[StyledSecurity("SPY")])
+    assert ' -> "SPY"\n' in tree.to_dot()
+
+
+def test_node_to_dot_keeps_ids_short_for_long_names():
+    tree = Strategy("fund", children=[bt.Security("x" * 10000)])
+    edge = next(line.strip() for line in tree.to_dot().splitlines() if " -> " in line)
+    assert len(edge) < 256
+
+
+def test_node_to_dot_distinguishes_renamed_siblings():
+    tree = Strategy("fund", children=[bt.Security("SPY"), bt.Security("QQQ")])
+    tree["QQQ"].name = "SPY"
+    leaves = {line.partition(" -> ")[2] for line in tree.to_dot().splitlines() if " -> " in line}
+    assert len(leaves) == 2
+
+
 def test_node_full_name():
     s1 = SecurityBase("s1")
     s2 = SecurityBase("s2")
