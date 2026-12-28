@@ -1141,13 +1141,13 @@ class StatTotalReturn(Algo):
 class StatMultiPeriodReturn(Algo):
     """
     Sets temp['stat'] to the weighted average of multiple total returns.
-    Returns False if any valid lookback window contains no price rows.
+    Returns False if any nonzero-weight lookback window contains no price rows.
 
     Args:
         * lookbacks (sequence): DateOffset lookback periods.
         * weights (sequence): Optional finite, non-negative weight for each
           lookback. Their sum must be finite and positive. Equal weights are
-          used by default and normalized to sum to one.
+          used by default and normalized to sum to one. Zero-weight lookbacks are skipped.
         * lag (DateOffset): Lag interval. Each total return ends at now - lag.
 
     Sets:
@@ -1181,6 +1181,10 @@ class StatMultiPeriodReturn(Algo):
         if weight_sum == 0:
             raise ValueError("weights must not sum to zero")
         self.weights = weights / weight_sum
+        # Keep a lookback active if normalization rounded all its weights to zero.
+        self._underflowed_lookbacks = {
+            index for index, (original_weight, normalized_weight) in enumerate(zip(weights, self.weights)) if not np.any(normalized_weight) and np.any(original_weight)
+        }
         self.lag = lag
 
     def __call__(self, target):
@@ -1204,14 +1208,19 @@ class StatMultiPeriodReturn(Algo):
             and all(type(lookback) is pd.DateOffset for lookback in self.lookbacks)
         )
         returns = []
-        for lookback in self.lookbacks:
+        active_weights = []
+        underflowed = getattr(self, "_underflowed_lookbacks", ())
+        for index, (lookback, weight) in enumerate(zip(self.lookbacks, self.weights)):
+            if index not in underflowed and not np.any(weight):
+                continue
             loc = prices.loc if use_prices else target.universe.loc
             start = t0 - lookback
             prc = loc[start:t0] if use_prices else loc[start:t0, selected]
             if len(prc) == 0 and pd.Timestamp(start) <= t0:
                 return False
             returns.append(prc.calc_total_return())
-        target.temp["stat"] = pd.concat(returns, axis=1).dot(self.weights)
+            active_weights.append(weight)
+        target.temp["stat"] = pd.concat(returns, axis=1).dot(active_weights)
         return True
 
 
