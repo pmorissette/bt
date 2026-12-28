@@ -575,7 +575,7 @@ def test_run_if_out_of_bounds():
     assert algo(s)
 
 
-@pytest.mark.parametrize("route", ["specified", "table"])
+@pytest.mark.parametrize("route", ["specified", "specified_array", "table"])
 @pytest.mark.parametrize("initial, expected", [(5051, 5000), (5049, 5049), (4949, 5000), (4951, 4951)])
 def test_run_if_out_of_bounds_preserves_narrow_target_drift(route, initial, expected):
     """Trade beyond 1% of 5000 shares (51 shares) and hold inside it (49 shares)."""
@@ -583,6 +583,8 @@ def test_run_if_out_of_bounds_preserves_narrow_target_drift(route, initial, expe
     prices = pd.DataFrame({"A": [1.0, 1.0, 2.0]}, index=dates)
     if route == "specified":
         weights = algos.WeighSpecified(A=np.float16(0.5))
+    elif route == "specified_array":
+        weights = algos.WeighSpecified(A=np.array(0.5, dtype=np.float16))
     else:
         weights = algos.WeighTarget(pd.DataFrame({"A": [0.5]}, index=dates[1:2], dtype=np.float16))
 
@@ -600,14 +602,15 @@ def test_run_if_out_of_bounds_preserves_narrow_target_drift(route, initial, expe
     assert test.strategy.value == pytest.approx(10000 + expected, rel=0, abs=1e-10)
 
 
-def test_run_if_out_of_bounds_matches_narrow_cash_reserve():
+@pytest.mark.parametrize("cash", [np.float16(0.3), np.array(0.3, dtype=np.float16)])
+def test_run_if_out_of_bounds_matches_narrow_cash_reserve(cash):
     """A fully invested slice should stay in bounds even with zero tolerance."""
     date = pd.Timestamp("2026-01-05")
     strategy = bt.Strategy("s")
     strategy.setup(pd.DataFrame({"A": [1.0]}, index=[date]))
     strategy.adjust(8192.0)
     strategy.update(date)
-    strategy.temp = {"weights": {"A": np.float64(1.0)}, "cash": np.float16(0.3)}
+    strategy.temp = {"weights": {"A": np.float64(1.0)}, "cash": cash}
 
     # The stored reserve is exactly 2458 of 8192. A float64 weight exposes the
     # two-share error if the cash complement rounds before multiplication.
