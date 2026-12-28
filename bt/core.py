@@ -424,21 +424,25 @@ class Node:
     def __repr__(self):
         return f"<{self.__class__.__name__} {self.full_name}>"
 
+    def _dot_id(self):
+        names = [self.name]
+        node = self
+        while node.parent is not node:
+            node = node.parent
+            names.append(node.name)
+        # Encode the path without treating separators in names as path boundaries.
+        return "n" + ascii(tuple(reversed(names))).encode("ascii").hex()
+
     def to_dot(self, root=True):
         """
         Represent the node structure in DOT format.
         """
-        # Number nodes across the tree so separately exported branches can be combined.
-        members = self.members
-        tree = members if self is self.root else self.root.members
-        identifiers = {id(node): index for index, node in enumerate(tree)}
-        lines = []
-        for node in members:
-            key = identifiers[id(node)]
-            label = str(node.name or repr(node)).replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
-            lines.append(f'\tn{key} [label="{label}"]')
-            for child in node.children.values():
-                lines.append(f"\tn{key} -> n{identifiers[id(child)]}")
+        identifier = self._dot_id()
+        label = str(self.name or repr(self)).replace("\x00", r"\x00").replace("\\", "\\\\").replace('"', r"\"").replace("\n", r"\n")
+        lines = [f'\t{identifier} [label="{label}"]']
+        for child in self.children.values():
+            lines.append(f"\t{identifier} -> {child._dot_id()}")
+            lines.append(child.to_dot(False))
         body = "\n".join(lines)
         if root:
             return f"digraph {{\n{body}\n}}"

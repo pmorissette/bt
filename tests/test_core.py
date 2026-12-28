@@ -373,6 +373,32 @@ def test_node_to_dot_preserves_isolated_escaped_label():
     assert body.strip().endswith(r'[label="fund \"A\" \\N"]')
 
 
+def test_node_to_dot_escapes_nul_in_label():
+    assert "\x00" not in Strategy("fund\x00").to_dot()
+
+
+def test_node_to_dot_exports_a_shallow_copy_of_a_branch():
+    tree = Strategy("fund", children=[Strategy("sleeve", children=[bt.Security("SPY")])])
+    branch = tree["sleeve"]
+    assert copy.copy(branch).to_dot() == branch.to_dot()
+
+
+def test_node_to_dot_distinguishes_fragments_from_different_trees():
+    left = Strategy("left", children=[bt.Security("SPY")])
+    right = Strategy("right", children=[bt.Security("SPY")])
+    declarations = [line.strip().split()[0] for tree in (left, right) for line in tree.to_dot(False).splitlines() if "[label=" in line]
+    assert len(set(declarations)) == 4
+
+
+def test_node_to_dot_preserves_child_overrides():
+    class StyledSecurity(bt.Security):
+        def to_dot(self, root=True):
+            return super().to_dot(root) + "\n\t// custom child output"
+
+    tree = Strategy("fund", children=[StyledSecurity("SPY")])
+    assert "// custom child output" in tree.to_dot()
+
+
 def test_node_full_name():
     s1 = SecurityBase("s1")
     s2 = SecurityBase("s2")
