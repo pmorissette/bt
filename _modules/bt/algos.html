@@ -1689,13 +1689,13 @@ window.runMermaid = runMermaid;</script>
 <span class="k">class</span><span class="w"> </span><span class="nc">StatMultiPeriodReturn</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Sets temp['stat'] to the weighted average of multiple total returns.</span>
-<span class="sd">    Returns False if any valid lookback window contains no price rows.</span>
+<span class="sd">    Returns False if any nonzero-weight lookback window contains no price rows.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * lookbacks (sequence): DateOffset lookback periods.</span>
 <span class="sd">        * weights (sequence): Optional finite, non-negative weight for each</span>
 <span class="sd">          lookback. Their sum must be finite and positive. Equal weights are</span>
-<span class="sd">          used by default and normalized to sum to one.</span>
+<span class="sd">          used by default and normalized to sum to one. Zero-weight lookbacks are skipped.</span>
 <span class="sd">        * lag (DateOffset): Lag interval. Each total return ends at now - lag.</span>
 
 <span class="sd">    Sets:</span>
@@ -1729,6 +1729,10 @@ window.runMermaid = runMermaid;</script>
         <span class="k">if</span> <span class="n">weight_sum</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"weights must not sum to zero"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">weight_sum</span>
+        <span class="c1"># Keep a lookback active if normalization rounded all its weights to zero.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_underflowed_lookbacks</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">index</span> <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">original_weight</span><span class="p">,</span> <span class="n">normalized_weight</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">weights</span><span class="p">))</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">normalized_weight</span><span class="p">)</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">original_weight</span><span class="p">)</span>
+        <span class="p">}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">lag</span> <span class="o">=</span> <span class="n">lag</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
@@ -1752,14 +1756,19 @@ window.runMermaid = runMermaid;</script>
             <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">lookback</span><span class="p">)</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span> <span class="k">for</span> <span class="n">lookback</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookbacks</span><span class="p">)</span>
         <span class="p">)</span>
         <span class="n">returns</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">lookback</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookbacks</span><span class="p">:</span>
+        <span class="n">active_weights</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">underflowed</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_underflowed_lookbacks"</span><span class="p">,</span> <span class="p">())</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">lookback</span><span class="p">,</span> <span class="n">weight</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">lookbacks</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">weights</span><span class="p">)):</span>
+            <span class="k">if</span> <span class="n">index</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">underflowed</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">weight</span><span class="p">):</span>
+                <span class="k">continue</span>
             <span class="n">loc</span> <span class="o">=</span> <span class="n">prices</span><span class="o">.</span><span class="n">loc</span> <span class="k">if</span> <span class="n">use_prices</span> <span class="k">else</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span>
             <span class="n">start</span> <span class="o">=</span> <span class="n">t0</span> <span class="o">-</span> <span class="n">lookback</span>
             <span class="n">prc</span> <span class="o">=</span> <span class="n">loc</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">t0</span><span class="p">]</span> <span class="k">if</span> <span class="n">use_prices</span> <span class="k">else</span> <span class="n">loc</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">t0</span><span class="p">,</span> <span class="n">selected</span><span class="p">]</span>
             <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">prc</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">start</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">t0</span><span class="p">:</span>
                 <span class="k">return</span> <span class="kc">False</span>
             <span class="n">returns</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">prc</span><span class="o">.</span><span class="n">calc_total_return</span><span class="p">())</span>
-        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"stat"</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">weights</span><span class="p">)</span>
+            <span class="n">active_weights</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"stat"</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">active_weights</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
