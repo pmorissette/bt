@@ -80,3 +80,16 @@ def test_resolve_on_the_run_selects_a_shared_security_once(selected, weigher):
 
     weights = backtest.security_weights.iloc[-1]
     assert weights.to_dict() == pytest.approx({"bond_10y": 0.5, "stock": 0.5})
+
+
+def test_resolve_on_the_run_preserves_unrelated_repeated_selections():
+    dates = pd.date_range("2024-01-01", periods=1)
+    prices = pd.DataFrame({"stock": [100.0], "bond": [100.0]}, index=dates)
+    aliases = pd.DataFrame({"benchmark": ["bond"]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices, on_the_run=aliases)
+    strategy.update(dates[0])
+    strategy.temp["selected"] = ["stock", "stock", "benchmark", "bond"]
+
+    assert algos.ResolveOnTheRun("on_the_run")(strategy)
+    assert strategy.temp["selected"] == ["bond", "stock", "stock"]

@@ -1005,7 +1005,7 @@ class ResolveOnTheRun(Algo):
     match the names of "aliases" for on-the-run securities in the provided
     data. Then replaces the alias with the name of the underlying security
     appropriate for the given date, and sets it back on temp['selected'].
-    A security that is reached more than once is selected once.
+    Resolved securities are listed once, before the remaining direct selections.
 
     Args:
         * on_the_run (str): Name of a Data frame with
@@ -1045,8 +1045,8 @@ class ResolveOnTheRun(Algo):
         resolved = on_the_run.loc[target.now if date is None else date, aliases].dropna().tolist()
         prices = target.universe.loc[target.now]
         resolved = _select_by_price(prices, resolved, self.include_no_data, self.include_negative)
-        # Several aliases, or an alias and a selected security, can name the same security.
-        target.temp["selected"] = list(dict.fromkeys(resolved + [s for s in selected if s not in on_the_run.columns]))
+        resolved = dict.fromkeys(resolved)
+        target.temp["selected"] = list(resolved) + [s for s in selected if s not in on_the_run.columns and s not in resolved]
         return True
 
 
