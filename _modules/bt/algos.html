@@ -2284,6 +2284,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">tw</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span>
         <span class="n">all_keys</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">tw</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
         <span class="n">adjustments</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">holds</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
 
         <span class="c1"># Use the same investable-slice coordinates as RebalanceOverTime.</span>
         <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
@@ -2298,8 +2299,8 @@ window.runMermaid = runMermaid;</script>
         <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">all_keys</span><span class="p">:</span>
             <span class="n">tgt</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
             <span class="n">cur</span> <span class="o">=</span> <span class="mf">0.0</span>
-            <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
-                <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+            <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">cur</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">notional_value</span><span class="p">)</span> <span class="o">/</span> <span class="n">notional_base</span> <span class="k">if</span> <span class="n">notional_base</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">/</span> <span class="n">scale</span>
             <span class="c1"># A narrow target can round the current weight before the limit check.</span>
             <span class="n">delta</span> <span class="o">=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">tgt</span><span class="p">)</span> <span class="o">-</span> <span class="n">cur</span>
@@ -2315,6 +2316,8 @@ window.runMermaid = runMermaid;</script>
 
             <span class="k">if</span> <span class="n">lmt</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Weight delta limit for </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> cannot be negative"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">lmt</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">)</span> <span class="ow">and</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">cur</span><span class="p">)</span> <span class="ow">and</span> <span class="n">child</span><span class="o">.</span><span class="n">position</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">holds</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
             <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">delta</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">lmt</span><span class="p">:</span>
                 <span class="n">adjustments</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">cur</span> <span class="o">+</span> <span class="p">(</span><span class="n">lmt</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">delta</span><span class="p">))</span>
 
@@ -2326,6 +2329,9 @@ window.runMermaid = runMermaid;</script>
             <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">adjustments</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                 <span class="n">tw</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">weight</span>
 
+        <span class="c1"># Rebalance closes zero-weight or omitted targets, even when a zero price hides a live position.</span>
+        <span class="k">if</span> <span class="n">holds</span><span class="p">:</span>
+            <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"_zero_delta_holds"</span><span class="p">,</span> <span class="nb">set</span><span class="p">())</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">holds</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
@@ -3257,6 +3263,8 @@ window.runMermaid = runMermaid;</script>
         <span class="n">volume_limits</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"_volume_limits"</span><span class="p">,</span> <span class="p">{})</span>
         <span class="k">if</span> <span class="s2">"_untradable"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">:</span>
             <span class="n">volume_limits</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">volume_limits</span><span class="p">,</span> <span class="o">**</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"_untradable"</span><span class="p">],</span> <span class="mf">0.0</span><span class="p">)}</span>
+        <span class="k">if</span> <span class="n">target_scale</span> <span class="o">!=</span> <span class="mf">0.0</span> <span class="ow">and</span> <span class="s2">"_zero_delta_holds"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">:</span>
+            <span class="n">volume_limits</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">volume_limits</span><span class="p">,</span> <span class="o">**</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"_zero_delta_holds"</span><span class="p">],</span> <span class="mf">0.0</span><span class="p">)}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate_target_prices</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">targets</span><span class="p">,</span> <span class="n">base</span><span class="p">,</span> <span class="n">target_scale</span><span class="p">,</span> <span class="n">volume_limits</span><span class="p">)</span>
 
         <span class="c1"># De-allocate open children that are not in targets.</span>
@@ -3292,6 +3300,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_volume_limits"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_untradable"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_zero_delta_holds"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="kc">True</span></div>
 
