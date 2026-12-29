@@ -2572,6 +2572,81 @@ def test_weigh_erc(mock_erc):
     assert weights["c2"] == pytest.approx(0.7)
 
 
+def _weigh_by_stat(stat, selected=None, **kwargs):
+    strategy = bt.Strategy("s")
+    strategy.temp["stat"] = stat = pd.Series(stat) if isinstance(stat, dict) else stat
+    strategy.temp["selected"] = list(stat.index) if selected is None else selected
+    assert algos.WeighByStat(**kwargs)(strategy)
+    return strategy.temp["weights"]
+
+
+def test_weigh_by_stat_is_proportional_to_positive_stats():
+    assert _weigh_by_stat({"a": 0.3, "b": 0.1, "c": -0.2, "d": 0.0}) == pytest.approx({"a": 0.75, "b": 0.25})
+
+
+def test_weigh_by_stat_rank_includes_negative_stats():
+    assert _weigh_by_stat({"a": 0.3, "b": 0.1, "c": -0.2}, by_rank=True) == pytest.approx({"a": 3 / 6, "b": 2 / 6, "c": 1 / 6})
+    # Equal stats share ranks 2 and 3.
+    assert _weigh_by_stat({"a": 0.1, "b": 0.1, "c": -0.2}, by_rank=True) == pytest.approx({"a": 2.5 / 6, "b": 2.5 / 6, "c": 1 / 6})
+
+
+@pytest.mark.parametrize("by_rank", [False, True])
+def test_weigh_by_stat_uses_selected_items_with_a_stat(by_rank):
+    stat = {"a": 0.2, "b": np.nan, "c": 0.2, "d": 0.9}
+
+    assert _weigh_by_stat(stat, ["a", "b", "c", "e"], by_rank=by_rank) == {"a": 0.5, "c": 0.5}
+
+
+@pytest.mark.parametrize(
+    "stat, selected, by_rank",
+    [({"a": -0.1, "b": 0.0}, ["a", "b"], False), ({"a": 0.1}, [], False), ({"a": 0.1}, [], True), ({"a": np.nan}, ["a"], True)],
+)
+def test_weigh_by_stat_without_a_usable_stat(stat, selected, by_rank):
+    assert _weigh_by_stat(stat, selected, by_rank=by_rank) == {}
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32", "Float64", object, "int64"])
+@pytest.mark.parametrize("by_rank", [False, True])
+def test_weigh_by_stat_dtypes(dtype, by_rank):
+    weights = _weigh_by_stat(pd.Series([3, 1, 2], index=["a", "b", "c"]).astype(dtype), by_rank=by_rank)
+
+    assert weights == pytest.approx({"a": 3 / 6, "b": 1 / 6, "c": 2 / 6}, rel=1e-15)
+    assert all(type(weight) is float for weight in weights.values())
+
+
+@pytest.mark.parametrize("scale", [1e308, 1e-320])
+def test_weigh_by_stat_extreme_stats(scale):
+    assert _weigh_by_stat({"a": scale, "b": scale}) == {"a": 0.5, "b": 0.5}
+
+
+@pytest.mark.parametrize("by_rank", [False, True])
+def test_weigh_by_stat_rejects_infinite_stats(by_rank):
+    with pytest.raises(ValueError, match="infinite for \\['b'\\]"):
+        _weigh_by_stat({"a": 0.1, "b": np.inf}, by_rank=by_rank)
+    # Only selected items matter.
+    assert _weigh_by_stat({"a": 0.1, "b": np.inf}, ["a"], by_rank=by_rank) == {"a": 1.0}
+
+
+def test_weigh_by_stat_allocates_to_child_strategies_by_performance():
+    dates = pd.date_range("2024-01-01", periods=5)
+    # Over the last two days x gains 30%, then loses everything it gained; y gains 10%.
+    data = pd.DataFrame({"x": [100.0, 115.0, 130.0, 100.0, 90.0], "y": [100.0, 105.0, 110.0, 110.0, 100.0]}, index=dates)
+
+    def child(name, security):
+        return bt.Strategy(name, [algos.RunOnce(), algos.SelectAll(), algos.WeighEqually(), algos.Rebalance()], [security])
+
+    stack = [algos.SelectAll(), algos.StatTotalReturn(pd.DateOffset(days=2), lag=pd.DateOffset(days=0)), algos.WeighByStat(), algos.Rebalance()]
+    parent = bt.Strategy("p", stack, [child("a", "x"), child("b", "y")])
+    test = bt.Backtest(parent, data, integer_positions=False)
+    test.run()
+
+    weights = test.weights.loc[dates]
+    np.testing.assert_allclose(weights["p>a"].iloc[2], 0.75)
+    np.testing.assert_allclose(weights["p>b"].iloc[2], 0.25)
+    # Neither gained over the last window, so all of it is in cash.
+    np.testing.assert_allclose(weights[["p>a", "p>b"]].iloc[4], 0.0, atol=1e-12)
+
+
 def test_weigh_target():
     algo = algos.WeighTarget("target")
 

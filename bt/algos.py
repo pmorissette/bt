@@ -1313,6 +1313,75 @@ class ScaleWeights(Algo):
         return True
 
 
+class WeighByStat(Algo):
+    """
+    Sets temp['weights'] in proportion to temp['stat'].
+
+    This gives more capital to the securities or child strategies with the
+    higher stat, such as the recent total return. For example, stats of 0.3, 0.1
+    and -0.2 give weights of 75%, 25% and 0. If no stat is positive, nothing gets
+    a weight, and Rebalance moves everything to cash.
+
+    With by_rank, only the order of the stats counts, and negative ones take
+    part: the lowest has rank 1, equal stats share their average rank, and the
+    weights are in proportion to the ranks. The stats above give 50%, 33.3% and
+    16.7%.
+
+    To shift capital each month to the child strategies that did better over the
+    last three::
+
+        bt.Strategy(
+            "adaptive",
+            [
+                bt.algos.RunMonthly(),
+                bt.algos.SelectAll(),
+                bt.algos.StatTotalReturn(lookback=pd.DateOffset(months=3)),
+                bt.algos.WeighByStat(),
+                bt.algos.Rebalance(),
+            ],
+            [strategy_a, strategy_b],
+        )
+
+    Args:
+        * by_rank (bool): Use the rank of each stat instead of its value.
+
+    Sets:
+        * weights
+
+    Requires:
+        * selected
+        * stat
+
+    Selected items with a missing stat get no weight, and stats of items that
+    are not selected are ignored.
+
+    Raises:
+        * ValueError: If the stat of a selected item is infinite.
+
+    """
+
+    def __init__(self, by_rank=False):
+        super().__init__()
+        self.by_rank = by_rank
+
+    def __call__(self, target):
+        stat = target.temp["stat"]
+        stat = stat.loc[stat.index.isin(target.temp["selected"])]
+        # Double precision keeps the weights of narrow stats summing to one.
+        stat = pd.Series(stat.to_numpy(dtype=float, na_value=np.nan), index=stat.index).dropna()
+        if np.isinf(stat).any():
+            raise ValueError(f"stat is infinite for {list(stat.index[np.isinf(stat)])} as of {target.now}")
+
+        if self.by_rank:
+            stat = stat.rank()
+        else:
+            stat = stat[stat > 0]
+            # Scaling by the largest first keeps the sum of extreme stats finite.
+            stat = stat / stat.max()
+        target.temp["weights"] = (stat / stat.sum()).to_dict()
+        return True
+
+
 class WeighTarget(Algo):
     """
     Sets target weights based on a target weight DataFrame.
