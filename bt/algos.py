@@ -1004,7 +1004,8 @@ class ResolveOnTheRun(Algo):
     Looks at securities set in temp['selected'] and searches for names that
     match the names of "aliases" for on-the-run securities in the provided
     data. Then replaces the alias with the name of the underlying security
-    appropriate for the given date, and sets it back on temp['selected']
+    appropriate for the given date, and sets it back on temp['selected'].
+    Resolved securities are listed once, before the remaining direct selections.
 
     Args:
         * on_the_run (str): Name of a Data frame with
@@ -1044,7 +1045,8 @@ class ResolveOnTheRun(Algo):
         resolved = on_the_run.loc[target.now if date is None else date, aliases].dropna().tolist()
         prices = target.universe.loc[target.now]
         resolved = _select_by_price(prices, resolved, self.include_no_data, self.include_negative)
-        target.temp["selected"] = resolved + [s for s in selected if s not in on_the_run.columns]
+        resolved = dict.fromkeys(resolved)
+        target.temp["selected"] = list(resolved) + [s for s in selected if s not in on_the_run.columns and s not in resolved]
         return True
 
 
