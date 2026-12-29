@@ -4673,6 +4673,14 @@ def test_limit_volume_rounds_down_to_whole_units(limit, volume, expected):
     assert positions["a"].tolist() == [expected]
 
 
+@pytest.mark.parametrize("limit, volume, expected", [(np.float16(0.1), 100.0, 10.0), (np.float32(0.29), 100.0, 29.0), (np.float32(0.29), 99.99999999995, 28.0)])
+def test_limit_volume_preserves_narrow_decimal_fractions(limit, volume, expected):
+    # At 29% of 100, float32 ate my brother's share of Rodopsko Chudo.
+    positions = _run_limit_volume({"YOGURT": [1.0]}, {"YOGURT": [volume]}, limit=limit)
+
+    assert positions["YOGURT"].tolist() == [expected]
+
+
 def test_limit_volume_does_not_exceed_fractional_cap():
     positions = _run_limit_volume({"a": [1.0]}, {"a": [1000.0]}, integer_positions=False)
     assert positions["a"].tolist() == [100.0]

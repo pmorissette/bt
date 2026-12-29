@@ -1916,6 +1916,10 @@ class LimitVolume(Algo):
         if date is None:
             return False
         volume = volume.loc[date]
+        limit = self.limit
+        if type(limit) in (np.float16, np.float32) and target.integer_positions:
+            # Use the same decimal fraction as the whole-unit check below.
+            limit = float(str(limit))
 
         limits = {}
         for name in target.children.keys() | target.temp["weights"].keys():
@@ -1929,7 +1933,7 @@ class LimitVolume(Algo):
                 traded = 0.0
             if traded < 0:
                 raise ValueError(f"volume of {name} is negative as of {target.now}")
-            units = float(traded) * float(self.limit)
+            units = float(traded) * float(limit)
             if not math.isfinite(units):
                 continue
             if target.integer_positions:
