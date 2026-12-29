@@ -3946,6 +3946,70 @@ def test_limit_deltas_by_date_preserves_halted_position(named):
     np.testing.assert_allclose(positions["B"], [0, 27.5, 27.5, 55])
 
 
+@pytest.mark.parametrize("initial, target", [(0.5, 0.0), (-0.5, np.nan), (0.5, 0.5)])
+def test_limit_deltas_zero_weight_holding(initial, target):
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"A": [100.0, 0.0, 125.0]}, index=dates)
+    weights = pd.DataFrame({"A": [initial, target, 0.0]}, index=dates)
+    limits = pd.DataFrame({"A": [1.0, 0.0, 1.0]}, index=dates)
+    strategy = bt.Strategy("s", [algos.WeighTarget(weights), algos.LimitDeltas("limits"), algos.Rebalance()])
+    test = bt.Backtest(strategy, prices, initial_capital=1000, additional_data={"limits": limits})
+    test.run()
+
+    # The position is worth zero on the second bar, but it can only close on the third.
+    shares = initial * 10
+    assert test.positions.loc[dates, "A"].tolist() == [shares, shares, 0.0]
+    assert test.strategy.value == 1000 + 25 * shares
+
+
+@pytest.mark.parametrize("limit, cash, expected", [(0.0, 1.0, 0), (0.1, 0.0, 0), (0.0, 0.3, 5)])
+def test_limit_deltas_zero_weight_cash_and_positive_limits(limit, cash, expected):
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": [100.0, 0.0]}, index=dates))
+    strategy.adjust(1000)
+    strategy.update(dates[0])
+    strategy.transact(5, "A")
+    strategy.update(dates[1])
+    strategy.temp = {"cash": cash, "weights": {"A": 0.0}}
+
+    assert algos.LimitDeltas(limit)(strategy)
+    assert algos.Rebalance()(strategy)
+    assert strategy["A"].position == expected
+
+
+def test_limit_deltas_zero_weight_hedge():
+    date = pd.Timestamp("2024-01-01")
+    strategy = bt.FixedIncomeStrategy("s", children=[bt.HedgeSecurity("hedge")])
+    strategy.setup(pd.DataFrame({"hedge": [100.0]}, index=[date]))
+    strategy.update(date)
+    strategy["hedge"].transact(-2)
+    strategy.update(date)
+    strategy.temp = {"cash": 1.0, "weights": {"hedge": 0.0}}
+
+    # Fixed income ignores the cash reserve. The hedge has zero notional at any price.
+    assert algos.LimitDeltas({"hedge": 0.0})(strategy)
+    assert algos.Rebalance()(strategy)
+    assert strategy["hedge"].position == -2
+
+
+@pytest.mark.parametrize("cash_before, cash_at_rebalance, expected", [(0.0, 1.0, 0), (1.0, 0.0, 5)])
+def test_limit_deltas_zero_weight_uses_cash_at_rebalance(cash_before, cash_at_rebalance, expected):
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": [100.0, 0.0]}, index=dates))
+    strategy.adjust(1000)
+    strategy.update(dates[0])
+    strategy.transact(5, "A")
+    strategy.update(dates[1])
+    strategy.temp = {"cash": cash_before, "weights": {"A": 0.0}}
+
+    assert algos.LimitDeltas(0.0)(strategy)
+    strategy.temp["cash"] = cash_at_rebalance
+    assert algos.Rebalance()(strategy)
+    assert strategy["A"].position == expected
+
+
 @pytest.mark.parametrize(
     "route, dtype, initial, limit, expected",
     [

@@ -1709,6 +1709,7 @@ class LimitDeltas(Algo):
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
         adjustments = {}
+        holds = set()
 
         # Use the same investable-slice coordinates as RebalanceOverTime.
         scale = 1.0
@@ -1723,8 +1724,8 @@ class LimitDeltas(Algo):
         for k in all_keys:
             tgt = tw.get(k, 0.0)
             cur = 0.0
-            if k in target.children:
-                child = target.children[k]
+            child = target.children.get(k)
+            if child is not None:
                 cur = np.float64(child.weight * target.notional_value) / notional_base if notional_base > 0 else child.weight / scale
             # A narrow target can round the current weight before the limit check.
             delta = _promote_narrow_float(tgt) - cur
@@ -1740,6 +1741,8 @@ class LimitDeltas(Algo):
 
             if lmt < 0:
                 raise ValueError(f"Weight delta limit for {k} cannot be negative")
+            if lmt == 0 and isinstance(child, SecurityBase) and is_zero(cur) and child.position != 0:
+                holds.add(k)
             if abs(delta) > lmt:
                 adjustments[k] = cur + (lmt * np.sign(delta))
 
@@ -1751,6 +1754,9 @@ class LimitDeltas(Algo):
             for k, weight in adjustments.items():
                 tw[k] = weight
 
+        # Rebalance closes zero-weight or omitted targets, even when a zero price hides a live position.
+        if holds:
+            target.temp.setdefault("_zero_delta_holds", set()).update(holds)
         return True
 
 
@@ -2652,6 +2658,8 @@ class Rebalance(Algo):
         volume_limits = target.temp.get("_volume_limits", {})
         if "_untradable" in target.temp:
             volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_untradable"], 0.0)}
+        if target_scale != 0.0 and "_zero_delta_holds" in target.temp:
+            volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_zero_delta_holds"], 0.0)}
         self._validate_target_prices(target, targets, base, target_scale, volume_limits)
 
         # De-allocate open children that are not in targets.
@@ -2687,6 +2695,7 @@ class Rebalance(Algo):
         target.root.update(target.now)
         target.temp.pop("_volume_limits", None)
         target.temp.pop("_untradable", None)
+        target.temp.pop("_zero_delta_holds", None)
 
         return True
 
