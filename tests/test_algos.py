@@ -2267,6 +2267,20 @@ def test_weight_equally():
     assert weights["c2"] == pytest.approx(0.5)
 
 
+def test_weigh_equally_counts_distinct_tickers():
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    strategy.update(dates[0])
+    selected = ["b", "a", "b"]
+
+    assert algos.SelectThese(selected)(strategy)
+    assert algos.WeighEqually()(strategy)
+
+    assert strategy.temp["selected"] == ["b", "a", "b"]
+    assert list(strategy.temp["weights"].items()) == [("b", 0.5), ("a", 0.5)]
+
+
 def test_weight_specified():
     algo = algos.WeighSpecified(c1=0.6, c2=0.4)
 
