@@ -4033,6 +4033,41 @@ def test_limit_deltas_reads_naive_dates_in_backtest_timezone(price_tz, limit_tz)
     assert s.temp["weights"]["c1"] == pytest.approx(0.1)
 
 
+@pytest.mark.parametrize("route", ["scalar", "dict", "series", "table", "named"])
+def test_limit_deltas_rejects_negative_limit_before_rebalancing(route):
+    dates = pd.date_range("2025-01-01", periods=3)
+    prices = pd.DataFrame({"A": [10.0, 10.0, 12.0]}, index=dates)
+    limits = pd.DataFrame({"A": [-0.1]}, index=dates[:1])
+    limit = {"scalar": -0.1, "dict": {"A": -0.1}, "series": limits.iloc[0], "table": limits, "named": "limits"}[route]
+    # A negative cap previously turned a 50% long target into a 10% short.
+    with pytest.raises(ValueError, match="limit"):
+        strategy = bt.Strategy("s", [algos.RunOnce(), algos.WeighSpecified(A=0.5), algos.LimitDeltas(limit), algos.Rebalance()])
+        bt.Backtest(strategy, prices, initial_capital=1000, additional_data={"limits": limits}).run()
+
+
+@pytest.mark.parametrize("invalid", ["A", "B"])
+def test_limit_deltas_invalid_limit_leaves_weights_unchanged(invalid):
+    strategy = bt.Strategy("s")
+    weights = {"A": 0.5, "B": 0.5}
+    strategy.temp["weights"] = weights
+    limits = {"A": 0.1, "B": 0.1}
+    limits[invalid] = -0.1
+    with pytest.raises(ValueError, match="limit"):
+        algos.LimitDeltas(limits)(strategy)
+    assert weights == {"A": 0.5, "B": 0.5}
+
+
+def test_limit_deltas_only_checks_applicable_limits():
+    dates = pd.date_range("2025-01-01", periods=2)
+    limits = pd.DataFrame({"A": [0.1, -0.2], "B": [-0.1, 0.2]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": 10.0}, index=dates))
+    strategy.update(dates[0])
+    strategy.temp["weights"] = {"A": -0.5}
+    assert algos.LimitDeltas(limits)(strategy)
+    assert strategy.temp["weights"]["A"] == pytest.approx(-0.1)
+
+
 def test_limit_deltas_series_limit():
     s = bt.Strategy("s")
     dts = pd.date_range("2010-01-01", periods=3)
