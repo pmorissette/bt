@@ -4515,6 +4515,194 @@ def test_limit_volume_rejects_negative_volume():
         _run_limit_volume({"a": [1.0]}, {"a": [-1.0]})
 
 
+def _run_hold_untradable(targets, tradable, prices=None, cash=None, **kwargs):
+    targets = pd.DataFrame(targets)
+    dates = targets.index = pd.date_range("2024-01-01", periods=len(targets))
+    data = pd.DataFrame(100.0 if prices is None else prices, index=dates, columns=targets.columns)
+    tradable = pd.DataFrame(tradable, index=dates)
+
+    def reserve(target):
+        if cash is not None:
+            target.temp["cash"] = cash
+        return True
+
+    stack = [algos.WeighTarget(targets), reserve, algos.HoldUntradable(tradable), algos.Rebalance()]
+    kwargs.setdefault("commissions", lambda q, p: 0.0)
+    test = bt.Backtest(bt.Strategy("s", stack), data, initial_capital=100_000.0, **kwargs)
+    test.run()
+    return test.strategy, test.strategy.positions.reindex(columns=targets.columns, fill_value=0.0).loc[dates]
+
+
+@pytest.mark.parametrize("integer_positions", [True, False])
+def test_hold_untradable_fits_the_other_targets_around_a_suspended_holding(integer_positions):
+    targets = {"a": [0.5, 0.2, 0.2], "b": [0.5, 0.5, 0.5], "c": [0.0, 0.3, 0.3]}
+    tradable = {"a": [True, False, True]}
+    prices = {"a": [100.0, 150.0, 150.0], "b": 100.0, "c": 100.0}
+
+    strategy, positions = _run_hold_untradable(targets, tradable, prices, integer_positions=integer_positions)
+
+    # On the second date a is worth 75000 of 125000. The other 50000 is split 5 to 3.
+    np.testing.assert_allclose(positions.iloc[1], [500.0, *((312.0, 187.0) if integer_positions else (312.5, 187.5))])
+    np.testing.assert_allclose(positions.iloc[2], [166.0 if integer_positions else 25_000 / 150, 625.0, 375.0])
+    assert strategy.capital >= -1e-9
+
+
+def test_hold_untradable_keeps_a_holding_without_a_target():
+    targets = {"a": [1.0, np.nan, np.nan], "b": [np.nan, 1.0, 1.0]}
+
+    _, positions = _run_hold_untradable(targets, {"a": [True, False, True]})
+
+    assert positions["a"].tolist() == [1000.0, 1000.0, 0.0]
+    assert positions["b"].tolist() == [0.0, 0.0, 1000.0]
+
+
+def test_hold_untradable_gives_an_unheld_security_no_weight():
+    _, positions = _run_hold_untradable({"a": [0.4, 0.4], "b": [0.4, 0.4]}, {"a": [False, True]})
+
+    assert positions["a"].tolist() == [0.0, 400.0]
+    assert positions["b"].tolist() == [800.0, 400.0]
+
+
+def test_hold_untradable_keeps_the_gross_exposure_of_long_short_targets():
+    targets = {"a": [0.5, 0.2], "b": [-0.5, -0.2], "c": [np.nan, -0.6]}
+
+    _, positions = _run_hold_untradable(targets, {"b": [True, False]})
+
+    # b stays at -0.5 of a gross target of 1, so a and c share 0.5 in the ratio 2 to 6.
+    assert positions.iloc[1].tolist() == [125.0, -500.0, -375.0]
+
+
+def test_hold_untradable_drops_the_other_targets_when_holdings_use_the_total():
+    targets = {"a": [0.9, 0.1], "b": [0.1, 0.4]}
+
+    _, positions = _run_hold_untradable(targets, {"a": [True, False]})
+
+    assert positions.iloc[1].tolist() == [900.0, 0.0]
+
+
+@pytest.mark.parametrize("cash", [0.3, 1.0 / 3.0])
+def test_hold_untradable_with_a_cash_reserve(cash):
+    targets = {"a": [0.5, 0.1], "b": [0.5, 0.9]}
+
+    strategy, positions = _run_hold_untradable(targets, {"a": [True, False]}, cash=cash, integer_positions=False)
+
+    np.testing.assert_allclose(positions, [[500 * (1 - cash)] * 2] * 2)
+    assert strategy.capital == pytest.approx(100_000 * cash)
+
+
+def test_hold_untradable_keeps_a_holding_with_a_full_cash_reserve():
+    dates = pd.date_range("2024-01-01", periods=2)
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    tradable = pd.DataFrame({"a": [True, False]}, index=dates)
+
+    def reserve(target):
+        target.temp["cash"] = float(target.now == dates[1])
+        return True
+
+    stack = [algos.WeighSpecified(a=0.5, b=0.5), reserve, algos.HoldUntradable(tradable), algos.Rebalance()]
+    test = bt.Backtest(bt.Strategy("s", stack), data, initial_capital=100_000.0, commissions=lambda q, p: 0.0)
+    test.run()
+
+    assert test.strategy.positions.loc[dates[1]].tolist() == [500.0, 0.0]
+
+
+def test_hold_untradable_does_not_trade_despite_costs():
+    targets = {"a": [1 / 3, 0.0, 0.1], "b": [1 / 3, 0.7, 0.2], "c": [1 / 3, 0.1, 0.6]}
+    prices = {"a": [101.3, 97.1, 88.7], "b": [55.1, 61.7, 58.3], "c": [17.9, 21.3, 23.1]}
+
+    _, positions = _run_hold_untradable(
+        targets, {"a": [True, False, False]}, prices, commissions=lambda q, p: 5 + 0.002 * abs(q) * p, integer_positions=False
+    )
+
+    assert positions["a"].nunique() == 1
+    assert (positions[["b", "c"]] > 0).all(axis=None)
+
+
+@pytest.mark.parametrize("hold_first", [True, False])
+def test_hold_untradable_works_with_limit_volume(hold_first):
+    dates = pd.date_range("2024-01-01", periods=2)
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    tradable = pd.DataFrame({"a": [True, False]}, index=dates)
+    volume = pd.DataFrame({"a": [9000.0] * 2, "b": [2000.0] * 2}, index=dates)
+    limits = [algos.HoldUntradable(tradable), algos.LimitVolume(volume)]
+    stack = [algos.WeighSpecified(a=0.5, b=0.5), *(limits if hold_first else limits[::-1]), algos.Rebalance()]
+    test = bt.Backtest(bt.Strategy("s", stack), data, initial_capital=100_000.0, commissions=lambda q, p: 0.0)
+    test.run()
+
+    assert test.strategy.positions.loc[dates].to_numpy().tolist() == [[500.0, 200.0], [500.0, 400.0]]
+
+
+def test_hold_untradable_with_fixed_income_notional():
+    dates = pd.date_range("2024-01-01", periods=2)
+    data = pd.DataFrame(1.0, index=dates, columns=["a", "b"])
+    tradable = pd.DataFrame({"a": [True, False]}, index=dates)
+    notionals = pd.Series([1000.0, 800.0], index=dates)
+    strategy = bt.FixedIncomeStrategy(
+        "s",
+        [algos.SetNotional("notionals"), algos.WeighSpecified(a=0.5, b=0.5), algos.HoldUntradable(tradable), algos.Rebalance()],
+        [bt.FixedIncomeSecurity("a"), bt.FixedIncomeSecurity("b")],
+    )
+    test = bt.Backtest(strategy, data, additional_data={"notionals": notionals})
+    test.run()
+
+    # a keeps its 500 of the new 800, which leaves 300 for b.
+    np.testing.assert_allclose(test.strategy.positions.loc[dates], [[500.0, 500.0], [500.0, 300.0]])
+
+
+@pytest.mark.parametrize("dtype", ["boolean", object, float])
+def test_hold_untradable_reads_additional_data_and_treats_missing_as_untradable(dtype):
+    dates = pd.date_range("2024-01-01", periods=2, tz="Europe/London")
+    data = pd.DataFrame(100.0, index=dates, columns=["a", "b"])
+    tradable = pd.DataFrame({"a": [True, None]}, index=dates.tz_localize(None), dtype=object).astype(dtype)
+    stack = [algos.WeighTarget("targets"), algos.HoldUntradable("tradable"), algos.Rebalance()]
+    targets = pd.DataFrame({"a": [0.5, 0.0], "b": [0.5, 1.0]}, index=dates)
+    test = bt.Backtest(bt.Strategy("s", stack), data, additional_data={"tradable": tradable, "targets": targets}, integer_positions=False)
+    test.run()
+
+    np.testing.assert_allclose(test.strategy.positions.loc[dates, ["a", "b"]], 5000.0)
+
+
+def test_hold_untradable_skips_a_missing_date():
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s", children=["a"])
+    strategy.setup(pd.DataFrame({"a": [100.0, 100.0]}, index=dates))
+    strategy.update(dates[1])
+    strategy.temp["weights"] = {"a": 1.0}
+
+    assert not algos.HoldUntradable(pd.DataFrame({"a": [True]}, index=dates[:1]))(strategy)
+
+
+@pytest.mark.parametrize("container", [dict, pd.Series, lambda weights: pd.Series(weights, dtype="float32")])
+def test_hold_untradable_keeps_the_container_of_the_weights(container):
+    dates = pd.date_range("2024-01-01", periods=1)
+    strategy = bt.Strategy("s", children=["a", "b", "c"])
+    strategy.setup(pd.DataFrame(100.0, index=dates, columns=["a", "b", "c"]))
+    strategy.update(dates[0])
+    algo = algos.HoldUntradable(pd.DataFrame({"a": [True], "b": [False]}, index=dates))
+    weights = container({"a": 0.5, "c": 0.5})
+    strategy.temp["weights"] = weights
+
+    assert algo(strategy)
+    assert dict(strategy.temp["weights"]) == {"a": 0.5, "c": 0.5}
+    strategy.temp["weights"] = weights = container({"a": 0.25, "b": 0.5, "c": 0.25})
+    assert algo(strategy)
+    assert isinstance(strategy.temp["weights"], type(weights))
+    assert dict(strategy.temp["weights"]) == {"a": 0.5, "c": 0.5}
+    # The original targets are not changed in place.
+    assert weights["b"] == 0.5
+
+
+def test_hold_untradable_leaves_child_strategies_tradable():
+    dates = pd.date_range("2024-01-01", periods=1)
+    child = bt.Strategy("a", [algos.WeighSpecified(b=1.0), algos.Rebalance()], ["b"])
+    tradable = pd.DataFrame({"a": [False]}, index=dates)
+    parent = bt.Strategy("s", [algos.WeighSpecified(a=0.5), algos.HoldUntradable(tradable), algos.Rebalance()], [child])
+    test = bt.Backtest(parent, pd.DataFrame({"b": [100.0]}, index=dates), initial_capital=100_000.0)
+    test.run()
+
+    assert test.strategy["a"].value == pytest.approx(50_000.0)
+
+
 def test_rebalance_over_time():
     target = mock.MagicMock()
     rb = mock.MagicMock()
