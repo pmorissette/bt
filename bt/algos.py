@@ -2330,7 +2330,9 @@ class CorporateActions(Algo):
     the amount in the `dividends` dataframe and the security's multiplier,
     as for its market value. Cash adjustments are made on
     the `ex` date given as input, since payment date information is not
-    easily obtainable.
+    easily obtainable. In a Strategy's stack, the position is the one held
+    before the date's trades, including those of a parent strategy: shares
+    bought on the `ex` date do not receive the dividend and shares sold on it do.
 
     Applicable split ratios and dividends must be finite. Nonfinite values
     raise ValueError before either action changes portfolio state. Missing
@@ -2338,7 +2340,7 @@ class CorporateActions(Algo):
 
     In a Strategy's stack, including nested AlgoStacks, splits are applied
     even when earlier Algos skip the date. This Algo must still run on
-    dividend dates to credit the cash. When wrapped in other Algos, splits
+    dividend dates to credit the cash. When wrapped in other Algos, both
     retain their call-time behavior. All dates in the `dividends` and
     `splits` dataframes must exist in the price data. Naive dates are read
     in the time zone of tz-aware price data. Use timezone-aware action dates
@@ -2358,7 +2360,8 @@ class CorporateActions(Algo):
         self.dividends = dividends.fillna(0.0)
         self.splits = splits.fillna(1.0)
         # The last date each strategy had its splits applied, so that a date's
-        # splits are applied once.
+        # splits are applied once. On a dividend date, a third item holds the
+        # positions before the date's trades.
         self._split_dates = []
 
     def _split_record(self, target):
@@ -2381,6 +2384,9 @@ class CorporateActions(Algo):
                 # As in __call__, check the dividends before a split changes portfolio state.
                 self._dividend_row(target)
             self._split(target, ratios, record)
+            # A parent trades before this Algo is called, so keep the positions that receive the dividend.
+            if _table_date(self.dividends, target.now) is not None:
+                self._split_record(target)[2:] = [{c: child._position for c, child in target.children.items() if child._issec}]
 
     def __call__(self, target):
         # Earlier Algos may have bought securities since the pre-valuation check.
@@ -2397,6 +2403,8 @@ class CorporateActions(Algo):
 
         # adjust capital due to dividends
         if dividend_row is not None:
+            record = self._split_record(target)
+            held = record[2] if len(record) > 2 else None
             div_inflow = 0.0
             for c in target.children:
                 if c in self.dividends.columns:
@@ -2404,7 +2412,8 @@ class CorporateActions(Algo):
                     if div != 0.0:
                         # Dividends are per unit of price, so scale by the contract size.
                         child = target.children[c]
-                        payment = _multiply_corporate_action(div, child._position)
+                        position = child._position if held is None else held.get(c, 0.0)
+                        payment = _multiply_corporate_action(div, position)
                         div_inflow += _promote_narrow_float(payment) * _promote_narrow_float(child.multiplier)
 
             target.adjust(div_inflow, flow=False)
@@ -2452,6 +2461,7 @@ class CorporateActions(Algo):
             self._split_dates.append([target, target.now])
         else:
             record[1] = target.now
+            del record[2:]  # the positions of an earlier dividend date
         for c, spl in ratios.items():
             child = target.children[c]
             position = child._position
