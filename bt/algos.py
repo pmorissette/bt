@@ -1755,8 +1755,8 @@ class LimitDeltas(Algo):
                 tw[k] = weight
 
         # Rebalance closes zero-weight or omitted targets, even when a zero price hides a live position.
-        if holds and (target.fixed_income or target.temp.get("cash") != 1.0):
-            target.temp.setdefault("_untradable", set()).update(holds)
+        if holds:
+            target.temp.setdefault("_zero_delta_holds", set()).update(holds)
         return True
 
 
@@ -2658,6 +2658,8 @@ class Rebalance(Algo):
         volume_limits = target.temp.get("_volume_limits", {})
         if "_untradable" in target.temp:
             volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_untradable"], 0.0)}
+        if target_scale != 0.0 and "_zero_delta_holds" in target.temp:
+            volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_zero_delta_holds"], 0.0)}
         self._validate_target_prices(target, targets, base, target_scale, volume_limits)
 
         # De-allocate open children that are not in targets.
@@ -2693,6 +2695,7 @@ class Rebalance(Algo):
         target.root.update(target.now)
         target.temp.pop("_volume_limits", None)
         target.temp.pop("_untradable", None)
+        target.temp.pop("_zero_delta_holds", None)
 
         return True
 

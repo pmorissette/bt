@@ -3993,6 +3993,23 @@ def test_limit_deltas_zero_weight_hedge():
     assert strategy["hedge"].position == -2
 
 
+@pytest.mark.parametrize("cash_before, cash_at_rebalance, expected", [(0.0, 1.0, 0), (1.0, 0.0, 5)])
+def test_limit_deltas_zero_weight_uses_cash_at_rebalance(cash_before, cash_at_rebalance, expected):
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"A": [100.0, 0.0]}, index=dates))
+    strategy.adjust(1000)
+    strategy.update(dates[0])
+    strategy.transact(5, "A")
+    strategy.update(dates[1])
+    strategy.temp = {"cash": cash_before, "weights": {"A": 0.0}}
+
+    assert algos.LimitDeltas(0.0)(strategy)
+    strategy.temp["cash"] = cash_at_rebalance
+    assert algos.Rebalance()(strategy)
+    assert strategy["A"].position == expected
+
+
 @pytest.mark.parametrize(
     "route, dtype, initial, limit, expected",
     [
