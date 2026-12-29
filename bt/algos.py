@@ -1678,6 +1678,9 @@ class LimitDeltas(Algo):
           have no limit. A missing date skips the rebalance.
           Naive dates are read in the time zone of tz-aware price data.
 
+    Raises:
+        * ValueError: If a global or applicable per-security limit is negative.
+
     Sets:
         * weights
 
@@ -1703,8 +1706,7 @@ class LimitDeltas(Algo):
 
         tw = target.temp["weights"]
         all_keys = set(list(target.children.keys()) + list(tw.keys()))
-        widen_on_write = type(tw) is pd.Series and tw.dtype in (bool, pd.BooleanDtype(), np.float16, np.float32, pd.Float32Dtype())
-        output_weights = tw
+        adjustments = {}
 
         # Use the same investable-slice coordinates as RebalanceOverTime.
         scale = 1.0
@@ -1734,12 +1736,18 @@ class LimitDeltas(Algo):
             else:
                 continue
 
+            if lmt < 0:
+                raise ValueError(f"Weight delta limit for {k} cannot be negative")
             if abs(delta) > lmt:
-                if widen_on_write:
-                    output_weights = tw.astype(float)
-                    target.temp["weights"] = output_weights
-                    widen_on_write = False
-                output_weights[k] = cur + (lmt * np.sign(delta))
+                adjustments[k] = cur + (lmt * np.sign(delta))
+
+        # Validate every applicable limit before changing any target weights.
+        if adjustments:
+            if type(tw) is pd.Series and tw.dtype in (bool, pd.BooleanDtype(), np.float16, np.float32, pd.Float32Dtype()):
+                tw = tw.astype(float)
+                target.temp["weights"] = tw
+            for k, weight in adjustments.items():
+                tw[k] = weight
 
         return True
 
