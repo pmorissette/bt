@@ -10,11 +10,11 @@ import bt
 
 Let's create a simple strategy. We will create a monthly rebalanced, long-only strategy where we place equal weights on each asset in our universe of assets.
 
-First, we will download some data. By default, {py:func}`bt.get (alias for ffn.get) <ffn.data.get>` downloads the Adjusted Close from Yahoo! Finance. We will download some data starting on January 1, 2010 for the purposes of this demo.
+First, we will download some data. With `provider='yahoo'`, {py:func}`bt.get (alias for ffn.get) <ffn.data.get>` downloads the Adjusted Close from Yahoo! Finance. This needs an optional dependency, installed with `pip install 'ffn[yahoo]>=1.4'`. We will download some data starting on January 1, 2010 for the purposes of this demo.
 
 ```python
 # fetch some data
-data = bt.get('spy,agg', start='2010-01-01')
+data = bt.get('spy,agg', provider='yahoo', start='2010-01-01')
 print(data.head())
 ```
 
