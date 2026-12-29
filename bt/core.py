@@ -2712,8 +2712,8 @@ class FixedIncomeStrategy(Strategy):
           on weights
     """
 
-    def __init__(self, name, algos=None, children=None):
-        super().__init__(name, algos=algos, children=children)
+    def __init__(self, name, algos=None, children=None, parent=None):
+        super().__init__(name, algos=algos, children=children, parent=parent)
         self._fixed_income = True
 
 
