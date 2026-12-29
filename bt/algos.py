@@ -1229,7 +1229,7 @@ class WeighEqually(Algo):
     Sets temp['weights'] by calculating equal weights for all items in
     selected.
 
-    Equal weight Algo. Sets the 'weights' to 1/n for each item in 'selected'.
+    Assigns weight 1/n to each of the n distinct selected tickers.
 
     Sets:
         * weights
@@ -1243,7 +1243,7 @@ class WeighEqually(Algo):
         super().__init__()
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = dict.fromkeys(target.temp["selected"])
         n = len(selected)
 
         if n == 0:
