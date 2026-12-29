@@ -1319,13 +1319,18 @@ class WeighByStat(Algo):
 
     This gives more capital to the securities or child strategies with the
     higher stat, such as the recent total return. For example, stats of 0.3, 0.1
-    and -0.2 give weights of 75%, 25% and 0. If no stat is positive, nothing gets
-    a weight, and Rebalance moves everything to cash.
+    and -0.2 give weights of 75%, 25% and 0.
 
     With by_rank, only the order of the stats counts, and negative ones take
     part: the lowest has rank 1, equal stats share their average rank, and the
     weights are in proportion to the ranks. The stats above give 50%, 33.3% and
     16.7%.
+
+    If nothing selected can get a weight, because no stat is positive or, with
+    by_rank, all are missing, this returns False. That stops the stack, so
+    current positions stay as they are. Set close_if_none to set empty weights
+    instead, with which Rebalance closes all positions. An empty selection
+    always sets empty weights, as in WeighEqually.
 
     To shift capital each month to the child strategies that did better over the
     last three::
@@ -1344,6 +1349,8 @@ class WeighByStat(Algo):
 
     Args:
         * by_rank (bool): Use the rank of each stat instead of its value.
+        * close_if_none (bool): If nothing selected can get a weight, set empty
+          weights instead of stopping the stack.
 
     Sets:
         * weights
@@ -1356,29 +1363,48 @@ class WeighByStat(Algo):
     are not selected are ignored.
 
     Raises:
-        * ValueError: If the stat of a selected item is infinite.
+        * ValueError: If a selected item has an infinite stat or more than one.
 
     """
 
-    def __init__(self, by_rank=False):
+    def __init__(self, by_rank=False, close_if_none=False):
         super().__init__()
         self.by_rank = by_rank
+        self.close_if_none = close_if_none
 
     def __call__(self, target):
+        selected = target.temp["selected"]
+        if len(selected) == 0:
+            target.temp["weights"] = {}
+            return True
+
         stat = target.temp["stat"]
-        stat = stat.loc[stat.index.isin(target.temp["selected"])]
-        # Double precision keeps the weights of narrow stats summing to one.
-        stat = pd.Series(stat.to_numpy(dtype=float, na_value=np.nan), index=stat.index).dropna()
-        if np.isinf(stat).any():
-            raise ValueError(f"stat is infinite for {list(stat.index[np.isinf(stat)])} as of {target.now}")
+        stat = stat.loc[stat.index.isin(selected)]
+        if stat.index.has_duplicates:
+            raise ValueError(f"stat has more than one value for {list(stat.index[stat.index.duplicated()].unique())}")
+        stat = stat.dropna()
+        # Python numbers compare exactly, where float64 would merge large integers.
+        values = [value.item() if isinstance(value, np.generic) else value for value in stat.to_numpy(dtype=object)]
+        infinite = [name for name, value in zip(stat.index, values) if value in (math.inf, -math.inf)]
+        if infinite:
+            raise ValueError(f"stat is infinite for {infinite} as of {target.now}")
 
         if self.by_rank:
-            stat = stat.rank()
+            _, position, counts = np.unique(np.array(values, dtype=object), return_inverse=True, return_counts=True)
+            scores = (np.cumsum(counts) - (counts - 1) / 2)[position]
         else:
-            stat = stat[stat > 0]
+            scores = np.maximum(np.array(values, dtype=float), 0.0)
             # Scaling by the largest first keeps the sum of extreme stats finite.
-            stat = stat / stat.max()
-        target.temp["weights"] = (stat / stat.sum()).to_dict()
+            if scores.any():
+                scores = scores / scores.max()
+        if not scores.any():
+            if not self.close_if_none:
+                return False
+            target.temp["weights"] = {}
+            return True
+
+        weights = scores / scores.sum()
+        target.temp["weights"] = {name: float(weight) for name, weight in zip(stat.index, weights) if weight > 0}
         return True
 
 

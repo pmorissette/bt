@@ -2597,12 +2597,42 @@ def test_weigh_by_stat_uses_selected_items_with_a_stat(by_rank):
     assert _weigh_by_stat(stat, ["a", "b", "c", "e"], by_rank=by_rank) == {"a": 0.5, "c": 0.5}
 
 
-@pytest.mark.parametrize(
-    "stat, selected, by_rank",
-    [({"a": -0.1, "b": 0.0}, ["a", "b"], False), ({"a": 0.1}, [], False), ({"a": 0.1}, [], True), ({"a": np.nan}, ["a"], True)],
-)
-def test_weigh_by_stat_without_a_usable_stat(stat, selected, by_rank):
-    assert _weigh_by_stat(stat, selected, by_rank=by_rank) == {}
+@pytest.mark.parametrize("stat, by_rank", [({"a": -0.1, "b": 0.0}, False), ({"a": np.nan}, False), ({"a": np.nan}, True), ({"b": 0.1}, False)])
+def test_weigh_by_stat_without_a_usable_stat(stat, by_rank):
+    strategy = bt.Strategy("s")
+    strategy.temp.update(stat=pd.Series(stat), selected=["a"])
+
+    assert not algos.WeighByStat(by_rank=by_rank)(strategy)
+    assert "weights" not in strategy.temp
+    assert algos.WeighByStat(by_rank=by_rank, close_if_none=True)(strategy)
+    assert strategy.temp["weights"] == {}
+
+
+@pytest.mark.parametrize("by_rank", [False, True])
+def test_weigh_by_stat_with_an_empty_selection(by_rank):
+    assert _weigh_by_stat({"a": 0.1}, [], by_rank=by_rank) == {}
+
+
+@pytest.mark.parametrize("dtype", ["int64", "uint64", "Int64", object])
+def test_weigh_by_stat_ranks_large_integers_exactly(dtype):
+    stat = pd.Series([2**53 + 1, 2**53, 2**53 + 1], index=["a", "b", "c"], dtype=dtype)
+
+    assert _weigh_by_stat(stat, by_rank=True) == pytest.approx({"a": 2.5 / 6, "b": 1 / 6, "c": 2.5 / 6})
+
+
+def test_weigh_by_stat_ranks_mixed_numbers_exactly():
+    stat = pd.Series([np.int64(2**53 + 1), np.float64(2**53), None, 0.5], index=["a", "b", "c", "d"], dtype=object)
+
+    assert _weigh_by_stat(stat, by_rank=True) == pytest.approx({"a": 3 / 6, "b": 2 / 6, "d": 1 / 6})
+
+
+@pytest.mark.parametrize("by_rank", [False, True])
+def test_weigh_by_stat_rejects_duplicate_selected_labels(by_rank):
+    stat = pd.Series([0.1, 0.2, np.nan], index=["a", "b", "b"])
+
+    with pytest.raises(ValueError, match="more than one value for \\['b'\\]"):
+        _weigh_by_stat(stat, ["a", "b"], by_rank=by_rank)
+    assert _weigh_by_stat(stat, ["a", "a"], by_rank=by_rank) == {"a": 1.0}
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32", "Float64", object, "int64"])
@@ -2627,7 +2657,8 @@ def test_weigh_by_stat_rejects_infinite_stats(by_rank):
     assert _weigh_by_stat({"a": 0.1, "b": np.inf}, ["a"], by_rank=by_rank) == {"a": 1.0}
 
 
-def test_weigh_by_stat_allocates_to_child_strategies_by_performance():
+@pytest.mark.parametrize("close_if_none", [False, True])
+def test_weigh_by_stat_allocates_to_child_strategies_by_performance(close_if_none):
     dates = pd.date_range("2024-01-01", periods=5)
     # Over the last two days x gains 30%, then loses everything it gained; y gains 10%.
     data = pd.DataFrame({"x": [100.0, 115.0, 130.0, 100.0, 90.0], "y": [100.0, 105.0, 110.0, 110.0, 100.0]}, index=dates)
@@ -2635,7 +2666,7 @@ def test_weigh_by_stat_allocates_to_child_strategies_by_performance():
     def child(name, security):
         return bt.Strategy(name, [algos.RunOnce(), algos.SelectAll(), algos.WeighEqually(), algos.Rebalance()], [security])
 
-    stack = [algos.SelectAll(), algos.StatTotalReturn(pd.DateOffset(days=2), lag=pd.DateOffset(days=0)), algos.WeighByStat(), algos.Rebalance()]
+    stack = [algos.SelectAll(), algos.StatTotalReturn(pd.DateOffset(days=2), lag=pd.DateOffset(days=0)), algos.WeighByStat(close_if_none=close_if_none), algos.Rebalance()]
     parent = bt.Strategy("p", stack, [child("a", "x"), child("b", "y")])
     test = bt.Backtest(parent, data, integer_positions=False)
     test.run()
@@ -2643,8 +2674,9 @@ def test_weigh_by_stat_allocates_to_child_strategies_by_performance():
     weights = test.weights.loc[dates]
     np.testing.assert_allclose(weights["p>a"].iloc[2], 0.75)
     np.testing.assert_allclose(weights["p>b"].iloc[2], 0.25)
-    # Neither gained over the last window, so all of it is in cash.
-    np.testing.assert_allclose(weights[["p>a", "p>b"]].iloc[4], 0.0, atol=1e-12)
+    # Neither gained over the last window.
+    invested = weights[["p>a", "p>b"]].iloc[4].sum()
+    assert invested == pytest.approx(0.0 if close_if_none else 1.0, abs=1e-12)
 
 
 def test_weigh_target():
