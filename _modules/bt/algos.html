@@ -1543,7 +1543,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Looks at securities set in temp['selected'] and searches for names that</span>
 <span class="sd">    match the names of "aliases" for on-the-run securities in the provided</span>
 <span class="sd">    data. Then replaces the alias with the name of the underlying security</span>
-<span class="sd">    appropriate for the given date, and sets it back on temp['selected']</span>
+<span class="sd">    appropriate for the given date, and sets it back on temp['selected'].</span>
+<span class="sd">    Resolved securities are listed once, before the remaining direct selections.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * on_the_run (str): Name of a Data frame with</span>
@@ -1583,7 +1584,8 @@ window.runMermaid = runMermaid;</script>
         <span class="n">resolved</span> <span class="o">=</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">date</span><span class="p">,</span> <span class="n">aliases</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
         <span class="n">prices</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">]</span>
         <span class="n">resolved</span> <span class="o">=</span> <span class="n">_select_by_price</span><span class="p">(</span><span class="n">prices</span><span class="p">,</span> <span class="n">resolved</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_no_data</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_negative</span><span class="p">)</span>
-        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span> <span class="o">=</span> <span class="n">resolved</span> <span class="o">+</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">selected</span> <span class="k">if</span> <span class="n">s</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+        <span class="n">resolved</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">resolved</span><span class="p">)</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">resolved</span><span class="p">)</span> <span class="o">+</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">selected</span> <span class="k">if</span> <span class="n">s</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">on_the_run</span><span class="o">.</span><span class="n">columns</span> <span class="ow">and</span> <span class="n">s</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">resolved</span><span class="p">]</span>
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
@@ -1780,7 +1782,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Sets temp['weights'] by calculating equal weights for all items in</span>
 <span class="sd">    selected.</span>
 
-<span class="sd">    Equal weight Algo. Sets the 'weights' to 1/n for each item in 'selected'.</span>
+<span class="sd">    Assigns weight 1/n to each of the n distinct selected tickers.</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
@@ -1794,7 +1796,7 @@ window.runMermaid = runMermaid;</script>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">selected</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">])</span>
         <span class="n">n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">n</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
@@ -2253,6 +2255,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">          have no limit. A missing date skips the rebalance.</span>
 <span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
 
+<span class="sd">    Raises:</span>
+<span class="sd">        * ValueError: If a global or applicable per-security limit is negative.</span>
+
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
 
@@ -2278,8 +2283,7 @@ window.runMermaid = runMermaid;</script>
 
         <span class="n">tw</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span>
         <span class="n">all_keys</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">tw</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
-        <span class="n">widen_on_write</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="n">tw</span><span class="p">)</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="ow">and</span> <span class="n">tw</span><span class="o">.</span><span class="n">dtype</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">bool</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">BooleanDtype</span><span class="p">(),</span> <span class="n">np</span><span class="o">.</span><span class="n">float16</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Float32Dtype</span><span class="p">())</span>
-        <span class="n">output_weights</span> <span class="o">=</span> <span class="n">tw</span>
+        <span class="n">adjustments</span> <span class="o">=</span> <span class="p">{}</span>
 
         <span class="c1"># Use the same investable-slice coordinates as RebalanceOverTime.</span>
         <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
@@ -2309,12 +2313,18 @@ window.runMermaid = runMermaid;</script>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">continue</span>
 
+            <span class="k">if</span> <span class="n">lmt</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Weight delta limit for </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> cannot be negative"</span><span class="p">)</span>
             <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">delta</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">lmt</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">widen_on_write</span><span class="p">:</span>
-                    <span class="n">output_weights</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
-                    <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="n">output_weights</span>
-                    <span class="n">widen_on_write</span> <span class="o">=</span> <span class="kc">False</span>
-                <span class="n">output_weights</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">cur</span> <span class="o">+</span> <span class="p">(</span><span class="n">lmt</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">delta</span><span class="p">))</span>
+                <span class="n">adjustments</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">cur</span> <span class="o">+</span> <span class="p">(</span><span class="n">lmt</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">delta</span><span class="p">))</span>
+
+        <span class="c1"># Validate every applicable limit before changing any target weights.</span>
+        <span class="k">if</span> <span class="n">adjustments</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">tw</span><span class="p">)</span> <span class="ow">is</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="ow">and</span> <span class="n">tw</span><span class="o">.</span><span class="n">dtype</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">bool</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">BooleanDtype</span><span class="p">(),</span> <span class="n">np</span><span class="o">.</span><span class="n">float16</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Float32Dtype</span><span class="p">()):</span>
+                <span class="n">tw</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+                <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="n">tw</span>
+            <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">adjustments</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="n">tw</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">weight</span>
 
         <span class="k">return</span> <span class="kc">True</span></div>
 
@@ -2400,6 +2410,112 @@ window.runMermaid = runMermaid;</script>
                     <span class="n">units</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">nextafter</span><span class="p">(</span><span class="n">units</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
             <span class="n">limits</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">units</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"_volume_limits"</span><span class="p">]</span> <span class="o">=</span> <span class="n">limits</span>
+        <span class="k">return</span> <span class="kc">True</span></div>
+
+
+
+<div class="viewcode-block" id="HoldUntradable">
+<a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.HoldUntradable">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">HoldUntradable</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Holds securities that can't be traded on the current date, such as</span>
+<span class="sd">    suspended stocks, and fits temp['weights'] around them.</span>
+
+<span class="sd">    A held security that can't be traded stays at its current weight, whatever</span>
+<span class="sd">    its target is, and Rebalance does not trade it. One that is not held gets no</span>
+<span class="sd">    weight. The other targets are scaled by a common factor, so that the</span>
+<span class="sd">    absolute weights still add up to the same total. For example, with targets</span>
+<span class="sd">    of 50% for two stocks, one of them suspended at a current weight of 60%, the</span>
+<span class="sd">    other gets 40%. If the held securities already exceed the total, the other</span>
+<span class="sd">    targets become zero.</span>
+
+<span class="sd">    Place this Algo after the weights are set and directly before Rebalance::</span>
+
+<span class="sd">        bt.Strategy(</span>
+<span class="sd">            "with_suspensions",</span>
+<span class="sd">            [</span>
+<span class="sd">                bt.algos.RunMonthly(),</span>
+<span class="sd">                bt.algos.SelectAll(),</span>
+<span class="sd">                bt.algos.WeighEqually(),</span>
+<span class="sd">                bt.algos.HoldUntradable("tradable"),</span>
+<span class="sd">                bt.algos.Rebalance(),</span>
+<span class="sd">            ],</span>
+<span class="sd">        )</span>
+
+<span class="sd">    A change that could not be made is not remembered: it is made on later dates</span>
+<span class="sd">    if the strategy sets its targets again. A held security still needs a price</span>
+<span class="sd">    to be valued, such as the last one before the suspension.</span>
+
+<span class="sd">    With a cash reserve, or a notional_value for fixed-income strategies, weights</span>
+<span class="sd">    are relative to the same base as in Rebalance. Child strategies are treated</span>
+<span class="sd">    as tradable.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        * tradable (str, DataFrame): Whether each security can be traded, with</span>
+<span class="sd">          dates as rows and securities as columns. A string looks up the table by</span>
+<span class="sd">          name in additional_data. Securities without a column can be traded, and</span>
+<span class="sd">          those with a missing value can't. A missing date skips the rebalance.</span>
+<span class="sd">          Naive dates are read in the time zone of tz-aware price data.</span>
+
+<span class="sd">    Sets:</span>
+<span class="sd">        * weights</span>
+
+<span class="sd">    Requires:</span>
+<span class="sd">        * weights</span>
+<span class="sd">        * cash (optional): fraction to reserve, as in Rebalance.</span>
+<span class="sd">        * notional_value (optional): fixed-income base for interpreting weights,</span>
+<span class="sd">          as in Rebalance.</span>
+
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">tradable</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tradable</span> <span class="o">=</span> <span class="n">tradable</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+        <span class="n">tradable</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tradable</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tradable</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">tradable</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">tradable</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">tradable</span> <span class="o">=</span> <span class="n">tradable</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
+
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span>
+        <span class="c1"># Express current weights on the base that Rebalance applies to targets, as in LimitDeltas.</span>
+        <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="k">if</span> <span class="s2">"cash"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span><span class="p">:</span>
+            <span class="n">scale</span> <span class="o">-=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"cash"</span><span class="p">])</span>
+            <span class="c1"># Rebalance handles full cash by closing positions immediately.</span>
+            <span class="k">if</span> <span class="n">scale</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+                <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="n">notional_base</span> <span class="o">=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"notional_value"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span> <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span> <span class="k">else</span> <span class="mf">0.0</span>
+
+        <span class="n">fixed</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="o">|</span> <span class="n">weights</span><span class="o">.</span><span class="n">keys</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tradable</span><span class="o">.</span><span class="n">index</span> <span class="ow">or</span> <span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">notna</span><span class="p">(</span><span class="n">tradable</span><span class="p">[</span><span class="n">name</span><span class="p">])</span> <span class="ow">and</span> <span class="n">tradable</span><span class="p">[</span><span class="n">name</span><span class="p">]):</span>
+                <span class="k">continue</span>
+            <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">_lazy_children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span> <span class="ow">or</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">position</span><span class="p">):</span>
+                <span class="n">fixed</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="mf">0.0</span>
+            <span class="k">elif</span> <span class="n">notional_base</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">fixed</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">*</span> <span class="n">target</span><span class="o">.</span><span class="n">notional_value</span> <span class="o">/</span> <span class="n">notional_base</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">fixed</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">weight</span> <span class="o">/</span> <span class="n">scale</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">fixed</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+
+        <span class="n">targets</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">weights</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+        <span class="n">total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">targets</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+        <span class="n">others</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">targets</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">fixed</span><span class="p">)</span>
+        <span class="n">available</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">total</span> <span class="o">-</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">fixed</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="mf">0.0</span><span class="p">)</span>
+        <span class="n">factor</span> <span class="o">=</span> <span class="n">available</span> <span class="o">/</span> <span class="n">others</span> <span class="k">if</span> <span class="n">others</span> <span class="k">else</span> <span class="mf">0.0</span>
+
+        <span class="n">new_weights</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">weight</span> <span class="o">*</span> <span class="n">factor</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">targets</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">fixed</span><span class="p">}</span>
+        <span class="n">new_weights</span><span class="o">.</span><span class="n">update</span><span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">fixed</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">)</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">new_weights</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="k">else</span> <span class="n">new_weights</span>
+        <span class="c1"># The weight alone could still trade a rounding difference.</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"_untradable"</span><span class="p">,</span> <span class="nb">set</span><span class="p">())</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">fixed</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
@@ -3139,6 +3255,8 @@ window.runMermaid = runMermaid;</script>
 
         <span class="c1"># Reject direct target-price failures before holdings or registries change.</span>
         <span class="n">volume_limits</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"_volume_limits"</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="k">if</span> <span class="s2">"_untradable"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">:</span>
+            <span class="n">volume_limits</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">volume_limits</span><span class="p">,</span> <span class="o">**</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"_untradable"</span><span class="p">],</span> <span class="mf">0.0</span><span class="p">)}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate_target_prices</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">targets</span><span class="p">,</span> <span class="n">base</span><span class="p">,</span> <span class="n">target_scale</span><span class="p">,</span> <span class="n">volume_limits</span><span class="p">)</span>
 
         <span class="c1"># De-allocate open children that are not in targets.</span>
@@ -3173,6 +3291,7 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># Now update</span>
         <span class="n">target</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_volume_limits"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_untradable"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="kc">True</span></div>
 

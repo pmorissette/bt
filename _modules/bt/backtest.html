@@ -525,6 +525,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    additional data, and CostModel impact inputs. Each control receives an</span>
 <span class="sd">    independent copy of additional data. The generated names belong to</span>
 <span class="sd">    the controls, so the supplied random strategy keeps its name for reuse.</span>
+<span class="sd">    Controls are named random_0, random_1, ... skipping the original backtest's name.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        * backtest (Backtest): A backtest you want to benchmark</span>
@@ -566,9 +567,12 @@ window.runMermaid = runMermaid;</script>
     <span class="n">volatility</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">backtest</span><span class="o">.</span><span class="n">volatility</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">backtest</span><span class="o">.</span><span class="n">volatility</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
 
     <span class="c1"># create and run random backtests</span>
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsim</span><span class="p">)):</span>
+    <span class="n">control_id</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsim</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="sa">f</span><span class="s2">"random_</span><span class="si">{</span><span class="n">control_id</span><span class="si">}</span><span class="s2">"</span> <span class="o">==</span> <span class="n">backtest</span><span class="o">.</span><span class="n">name</span><span class="p">:</span>
+            <span class="n">control_id</span> <span class="o">+=</span> <span class="mi">1</span>
         <span class="n">rbt</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">Backtest</span><span class="p">(</span>
-            <span class="n">_RandomStrategyTemplate</span><span class="p">(</span><span class="n">random_strategy</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"random_</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">),</span>
+            <span class="n">_RandomStrategyTemplate</span><span class="p">(</span><span class="n">random_strategy</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"random_</span><span class="si">{</span><span class="n">control_id</span><span class="si">}</span><span class="s2">"</span><span class="p">),</span>
             <span class="n">data</span><span class="p">,</span>
             <span class="n">initial_capital</span><span class="o">=</span><span class="n">initial_capital</span><span class="p">,</span>
             <span class="n">commissions</span><span class="o">=</span><span class="n">commissions</span><span class="p">,</span>
@@ -583,6 +587,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">rbt</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
 
         <span class="n">bts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rbt</span><span class="p">)</span>
+        <span class="n">control_id</span> <span class="o">+=</span> <span class="mi">1</span>
 
     <span class="c1"># now create new RandomBenchmarkResult</span>
     <span class="n">res</span> <span class="o">=</span> <span class="n">RandomBenchmarkResult</span><span class="p">(</span><span class="o">*</span><span class="n">bts</span><span class="p">)</span>

@@ -223,6 +223,62 @@ than simply not hedging.</p></li>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="bt.algos.HoldUntradable">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">HoldUntradable</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tradable</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#HoldUntradable"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.HoldUntradable" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
+<p>Holds securities that can’t be traded on the current date, such as
+suspended stocks, and fits temp[‘weights’] around them.</p>
+<p>A held security that can’t be traded stays at its current weight, whatever
+its target is, and Rebalance does not trade it. One that is not held gets no
+weight. The other targets are scaled by a common factor, so that the
+absolute weights still add up to the same total. For example, with targets
+of 50% for two stocks, one of them suspended at a current weight of 60%, the
+other gets 40%. If the held securities already exceed the total, the other
+targets become zero.</p>
+<p>Place this Algo after the weights are set and directly before Rebalance:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span>
+    <span class="s2">"with_suspensions"</span><span class="p">,</span>
+    <span class="p">[</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunMonthly</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectAll</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighEqually</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">HoldUntradable</span><span class="p">(</span><span class="s2">"tradable"</span><span class="p">),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">(),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>A change that could not be made is not remembered: it is made on later dates
+if the strategy sets its targets again. A held security still needs a price
+to be valued, such as the last one before the suspension.</p>
+<p>With a cash reserve, or a notional_value for fixed-income strategies, weights
+are relative to the same base as in Rebalance. Child strategies are treated
+as tradable.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tradable</strong> (<em>*</em>) – Whether each security can be traded, with
+dates as rows and securities as columns. A string looks up the table by
+name in additional_data. Securities without a column can be traded, and
+those with a missing value can’t. A missing date skips the rebalance.
+Naive dates are read in the time zone of tz-aware price data.</p>
+</dd>
+</dl>
+<dl class="simple">
+<dt>Sets:</dt><dd><ul class="simple">
+<li><p>weights</p></li>
+</ul>
+</dd>
+<dt>Requires:</dt><dd><ul class="simple">
+<li><p>weights</p></li>
+<li><p>cash (optional): fraction to reserve, as in Rebalance.</p></li>
+<li><p>notional_value (optional): fixed-income base for interpreting weights,
+as in Rebalance.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="bt.algos.LimitDeltas">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">LimitDeltas</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">limit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#LimitDeltas"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.LimitDeltas" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
@@ -249,6 +305,9 @@ A zero limit keeps the current position through a normal rebalance;
 missing securities and missing numeric entries in a Series or table
 have no limit. A missing date skips the rebalance.
 Naive dates are read in the time zone of tz-aware price data.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>* ValueError</strong> – If a global or applicable per-security limit is negative.</p>
 </dd>
 </dl>
 <dl class="simple">
@@ -620,7 +679,8 @@ is missing or its value is <code class="docutils literal notranslate"><span clas
 <p>Looks at securities set in temp[‘selected’] and searches for names that
 match the names of “aliases” for on-the-run securities in the provided
 data. Then replaces the alias with the name of the underlying security
-appropriate for the given date, and sets it back on temp[‘selected’]</p>
+appropriate for the given date, and sets it back on temp[‘selected’].
+Resolved securities are listed once, before the remaining direct selections.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1659,7 +1719,7 @@ calc_erc_weights for more details. (default ccd).</p></li>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Sets temp[‘weights’] by calculating equal weights for all items in
 selected.</p>
-<p>Equal weight Algo. Sets the ‘weights’ to 1/n for each item in ‘selected’.</p>
+<p>Assigns weight 1/n to each of the n distinct selected tickers.</p>
 <dl class="simple">
 <dt>Sets:</dt><dd><ul class="simple">
 <li><p>weights</p></li>
@@ -2380,7 +2440,8 @@ market data, including dates with partial missing values. They also
 preserve initial capital, transaction costs, integer-position policy,
 additional data, and CostModel impact inputs. Each control receives an
 independent copy of additional data. The generated names belong to
-the controls, so the supplied random strategy keeps its name for reuse.</p>
+the controls, so the supplied random strategy keeps its name for reuse.
+Controls are named random_0, random_1, … skipping the original backtest’s name.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2683,7 +2744,7 @@ This will update price, value, weight, etc.</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="bt.core.FixedIncomeStrategy">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.core.</span></span><span class="sig-name descname"><span class="pre">FixedIncomeStrategy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">algos</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">children</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#bt.core.FixedIncomeStrategy" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.core.</span></span><span class="sig-name descname"><span class="pre">FixedIncomeStrategy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">algos</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">children</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#bt.core.FixedIncomeStrategy" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Strategy" title="bt.core.Strategy"><code class="xref py py-class docutils literal notranslate"><span class="pre">Strategy</span></code></a></p>
 <p>FixedIncomeStrategy is an alias for Strategy where the fixed_income flag
 is set to True.</p>
