@@ -1833,6 +1833,109 @@ class LimitVolume(Algo):
         return True
 
 
+class HoldUntradable(Algo):
+    """
+    Holds securities that can't be traded on the current date, such as
+    suspended stocks, and fits temp['weights'] around them.
+
+    A held security that can't be traded stays at its current weight, whatever
+    its target is, and Rebalance does not trade it. One that is not held gets no
+    weight. The other targets are scaled by a common factor, so that the
+    absolute weights still add up to the same total. For example, with targets
+    of 50% for two stocks, one of them suspended at a current weight of 60%, the
+    other gets 40%. If the held securities already exceed the total, the other
+    targets become zero.
+
+    Place this Algo after the weights are set and directly before Rebalance::
+
+        bt.Strategy(
+            "with_suspensions",
+            [
+                bt.algos.RunMonthly(),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.HoldUntradable("tradable"),
+                bt.algos.Rebalance(),
+            ],
+        )
+
+    A change that could not be made is not remembered: it is made on later dates
+    if the strategy sets its targets again. A held security still needs a price
+    to be valued, such as the last one before the suspension.
+
+    With a cash reserve, or a notional_value for fixed-income strategies, weights
+    are relative to the same base as in Rebalance. Child strategies are treated
+    as tradable.
+
+    Args:
+        * tradable (str, DataFrame): Whether each security can be traded, with
+          dates as rows and securities as columns. A string looks up the table by
+          name in additional_data. Securities without a column can be traded, and
+          those with a missing value can't. A missing date skips the rebalance.
+          Naive dates are read in the time zone of tz-aware price data.
+
+    Sets:
+        * weights
+
+    Requires:
+        * weights
+        * cash (optional): fraction to reserve, as in Rebalance.
+        * notional_value (optional): fixed-income base for interpreting weights,
+          as in Rebalance.
+
+    """
+
+    def __init__(self, tradable):
+        super().__init__()
+        self.tradable = tradable
+
+    def __call__(self, target):
+        tradable = target.get_data(self.tradable) if isinstance(self.tradable, str) else self.tradable
+        date = _table_date(tradable, target.now)
+        if date is None:
+            return False
+        tradable = tradable.loc[date]
+
+        weights = target.temp["weights"]
+        # Express current weights on the base that Rebalance applies to targets, as in LimitDeltas.
+        scale = 1.0
+        if "cash" in target.temp and not target.fixed_income:
+            scale -= _promote_narrow_float(target.temp["cash"])
+            # Rebalance handles full cash by closing positions immediately.
+            if scale == 0.0:
+                scale = 1.0
+        notional_base = _promote_narrow_float(target.temp.get("notional_value", 0.0)) if target.fixed_income else 0.0
+
+        fixed = {}
+        for name in target.children.keys() | weights.keys():
+            if name not in tradable.index or (pd.notna(tradable[name]) and tradable[name]):
+                continue
+            child = target.children.get(name, target._lazy_children.get(name))
+            if child is not None and not isinstance(child, SecurityBase):
+                continue
+            if name not in target.children or is_zero(child.position):
+                fixed[name] = 0.0
+            elif notional_base > 0:
+                fixed[name] = child.weight * target.notional_value / notional_base
+            else:
+                fixed[name] = child.weight / scale
+        if not fixed:
+            return True
+
+        targets = {name: _promote_narrow_float(weight) for name, weight in weights.items()}
+        total = sum(abs(weight) for weight in targets.values())
+        others = sum(abs(weight) for name, weight in targets.items() if name not in fixed)
+        available = max(total - sum(abs(weight) for weight in fixed.values()), 0.0)
+        factor = available / others if others else 0.0
+
+        new_weights = {name: weight * factor for name, weight in targets.items() if name not in fixed}
+        new_weights.update((name, weight) for name, weight in fixed.items() if name in target.children)
+        target.temp["weights"] = pd.Series(new_weights, dtype=float) if isinstance(weights, pd.Series) else new_weights
+        # The weight alone could still trade a rounding difference.
+        target.temp.setdefault("_untradable", set()).update(fixed)
+        return True
+
+
 class LimitWeights(Algo):
     """
     Modifies temp['weights'] based on weight limits.
@@ -2545,6 +2648,8 @@ class Rebalance(Algo):
 
         # Reject direct target-price failures before holdings or registries change.
         volume_limits = target.temp.get("_volume_limits", {})
+        if "_untradable" in target.temp:
+            volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_untradable"], 0.0)}
         self._validate_target_prices(target, targets, base, target_scale, volume_limits)
 
         # De-allocate open children that are not in targets.
@@ -2579,6 +2684,7 @@ class Rebalance(Algo):
         # Now update
         target.root.update(target.now)
         target.temp.pop("_volume_limits", None)
+        target.temp.pop("_untradable", None)
 
         return True
 
