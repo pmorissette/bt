@@ -1821,9 +1821,7 @@ class LimitVolume(Algo):
                 if units > whole:
                     units = math.nextafter(units, 0.0)
             limits[name] = units
-        # A security that HoldUntradable holds stays untraded.
-        held = {name: 0.0 for name, units in target.temp.get("_volume_limits", {}).items() if units == 0.0}
-        target.temp["_volume_limits"] = {**limits, **held}
+        target.temp["_volume_limits"] = limits
         return True
 
 
@@ -1898,7 +1896,7 @@ class HoldUntradable(Algo):
             # Rebalance handles full cash by closing positions immediately.
             if scale == 0.0:
                 scale = 1.0
-        notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
+        notional_base = _promote_narrow_float(target.temp.get("notional_value", 0.0)) if target.fixed_income else 0.0
 
         fixed = {}
         for name in target.children.keys() | weights.keys():
@@ -1926,7 +1924,7 @@ class HoldUntradable(Algo):
         new_weights.update((name, weight) for name, weight in fixed.items() if name in target.children)
         target.temp["weights"] = pd.Series(new_weights, dtype=float) if isinstance(weights, pd.Series) else new_weights
         # The weight alone could still trade a rounding difference.
-        target.temp["_volume_limits"] = {**target.temp.get("_volume_limits", {}), **dict.fromkeys(fixed, 0.0)}
+        target.temp.setdefault("_untradable", set()).update(fixed)
         return True
 
 
@@ -2642,6 +2640,8 @@ class Rebalance(Algo):
 
         # Reject direct target-price failures before holdings or registries change.
         volume_limits = target.temp.get("_volume_limits", {})
+        if "_untradable" in target.temp:
+            volume_limits = {**volume_limits, **dict.fromkeys(target.temp["_untradable"], 0.0)}
         self._validate_target_prices(target, targets, base, target_scale, volume_limits)
 
         # De-allocate open children that are not in targets.
@@ -2676,6 +2676,7 @@ class Rebalance(Algo):
         # Now update
         target.root.update(target.now)
         target.temp.pop("_volume_limits", None)
+        target.temp.pop("_untradable", None)
 
         return True
 

@@ -4515,6 +4515,18 @@ def test_limit_volume_rejects_negative_volume():
         _run_limit_volume({"a": [1.0]}, {"a": [-1.0]})
 
 
+def test_limit_volume_can_replace_an_earlier_zero_limit():
+    dates = pd.date_range("2024-01-01", periods=2)
+    prices = pd.DataFrame({"a": 100.0}, index=dates)
+    first = algos.LimitVolume(pd.DataFrame({"a": 0.0}, index=dates))
+    last = algos.LimitVolume(pd.DataFrame({"a": 20_000.0}, index=dates))
+    stack = [algos.WeighSpecified(a=1.0), first, last, algos.Rebalance()]
+    test = bt.Backtest(bt.Strategy("s", stack), prices, initial_capital=100_000.0, progress_bar=False)
+    test.run()
+
+    assert test.strategy["a"].position == 1000.0
+
+
 def _run_hold_untradable(targets, tradable, prices=None, cash=None, **kwargs):
     targets = pd.DataFrame(targets)
     dates = targets.index = pd.date_range("2024-01-01", periods=len(targets))
@@ -4632,11 +4644,12 @@ def test_hold_untradable_works_with_limit_volume(hold_first):
     assert test.strategy.positions.loc[dates].to_numpy().tolist() == [[500.0, 200.0], [500.0, 400.0]]
 
 
-def test_hold_untradable_with_fixed_income_notional():
+@pytest.mark.parametrize("first_notional, second_notional, held, remaining", [(1000.0, 800.0, 500.0, 300.0), (10242.0, np.float16(8192), 5121.0, 3071.0)])
+def test_hold_untradable_with_fixed_income_notional(first_notional, second_notional, held, remaining):
     dates = pd.date_range("2024-01-01", periods=2)
     data = pd.DataFrame(1.0, index=dates, columns=["a", "b"])
     tradable = pd.DataFrame({"a": [True, False]}, index=dates)
-    notionals = pd.Series([1000.0, 800.0], index=dates)
+    notionals = pd.Series([first_notional, second_notional], index=dates, dtype=object)
     strategy = bt.FixedIncomeStrategy(
         "s",
         [algos.SetNotional("notionals"), algos.WeighSpecified(a=0.5, b=0.5), algos.HoldUntradable(tradable), algos.Rebalance()],
@@ -4645,8 +4658,7 @@ def test_hold_untradable_with_fixed_income_notional():
     test = bt.Backtest(strategy, data, additional_data={"notionals": notionals})
     test.run()
 
-    # a keeps its 500 of the new 800, which leaves 300 for b.
-    np.testing.assert_allclose(test.strategy.positions.loc[dates], [[500.0, 500.0], [500.0, 300.0]])
+    np.testing.assert_allclose(test.strategy.positions.loc[dates], [[held, held], [held, remaining]])
 
 
 @pytest.mark.parametrize("dtype", ["boolean", object, float])
