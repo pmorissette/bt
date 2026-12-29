@@ -6829,6 +6829,29 @@ def test_replay_transactions_consistency():
     assert t1.equals(t2)
 
 
+@pytest.mark.parametrize("algo_name", ["replay", "rfq"])
+@pytest.mark.parametrize("timezone", [None, "Asia/Tokyo"])
+def test_backtest_replays_transactions_dated_before_the_first_bar(algo_name, timezone):
+    dates = pd.date_range("2024-01-01", periods=3, tz=timezone)
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    transactions = pd.DataFrame(
+        [(dates[0] - pd.Timedelta(days=31), "a", 10.0, 90.0), (dates[0], "a", 1.0, 100.0), (dates[1], "a", 2.0, 100.0)],
+        columns=["Date", "Security", "quantity", "price"],
+    ).set_index(["Date", "Security"])
+
+    def model(rfqs, target):
+        return rfqs.copy()
+
+    algo = algos.ReplayTransactions("orders") if algo_name == "replay" else algos.SimulateRFQTransactions("orders", model)
+    backtest = bt.Backtest(bt.Strategy("s", [algo]), data, initial_capital=2000.0, additional_data={"bidoffer": {}, "orders": transactions})
+    backtest.run()
+
+    # The opening position of 10 cost 900 and is worth 1000 on the first bar.
+    strategy = backtest.strategy
+    assert strategy.positions.loc[dates, "a"].tolist() == [11.0, 13.0, 13.0]
+    assert strategy.values.loc[dates].tolist() == [2100.0, 2100.0, 2100.0]
+
+
 def test_replay_exported_transaction_prices_with_multiplier():
     dates = pd.date_range("2024-01-02", periods=3)
     data = pd.DataFrame({"asset": 100.0}, index=dates)

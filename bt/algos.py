@@ -3133,6 +3133,11 @@ def _resolve_transaction_security(target, security):
     return target[security]
 
 
+def _is_first_bar(target, index):
+    """Report whether no bar before index could trade, such as Backtest's all-missing reference row."""
+    return index == 0 or (index == 1 and bool(target._original_data.iloc[0].isna().all()))
+
+
 class ReplayTransactions(Algo):
     """
     Replay a list of transactions that were executed.
@@ -3153,8 +3158,9 @@ class ReplayTransactions(Algo):
     to preserve Python ``None`` values.
 
     Each call processes fills after the previous market bar through the current
-    bar. To replay the entire blotter, run this Algo on every bar before any
-    scheduling Algo that could skip it.
+    bar, and the first bar also takes all earlier fills. To replay the entire
+    blotter, run this Algo on every bar before any scheduling Algo that could
+    skip it.
 
     Args:
         * transactions (str): key for the blotter, indexed by Date and Security
@@ -3170,7 +3176,7 @@ class ReplayTransactions(Algo):
         timeline = target.data.index
         index = timeline.get_loc(target.now)
         end = target.now
-        if index == 0:
+        if _is_first_bar(target, index):
             # UTC makes the minimum comparable to aware clocks without underflowing
             # when their local timezone has a positive offset.
             start = pd.Timestamp.min if getattr(end, "tzinfo", None) is None else pd.Timestamp.min.tz_localize("UTC")
@@ -3203,7 +3209,8 @@ class SimulateRFQTransactions(Algo):
 
     Pass the requests under their name in ``Backtest(additional_data=...)``.
     Each call sends the model requests dated after the previous market bar
-    through the current bar. Run this Algo on every bar to process all requests.
+    through the current bar, and the first bar also takes all earlier requests.
+    Run this Algo on every bar to process all requests.
     For fills at explicit prices, include ``"bidoffer": {}`` in the additional
     data to enable bid/offer tracking, or supply a spread DataFrame under that
     key if you have quoted spreads. A returned price of ``None`` works
@@ -3232,7 +3239,7 @@ class SimulateRFQTransactions(Algo):
         timeline = target.data.index
         index = timeline.get_loc(target.now)
         end = target.now
-        if index == 0:
+        if _is_first_bar(target, index):
             # UTC makes the minimum comparable to aware clocks without underflowing
             # when their local timezone has a positive offset.
             start = pd.Timestamp.min if getattr(end, "tzinfo", None) is None else pd.Timestamp.min.tz_localize("UTC")
