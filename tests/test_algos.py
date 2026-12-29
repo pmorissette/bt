@@ -6829,27 +6829,83 @@ def test_replay_transactions_consistency():
     assert t1.equals(t2)
 
 
-@pytest.mark.parametrize("algo_name", ["replay", "rfq"])
+def _transactions_from_before_the_data(dates, prior_price, prior_quantity=10.0):
+    return pd.DataFrame(
+        {"quantity": [prior_quantity, 1.0, 2.0], "price": pd.array([prior_price, 100.0, 100.0], dtype=object)},
+        index=pd.MultiIndex.from_arrays([[dates[0] - pd.Timedelta(days=31), *dates[:2]], ["a"] * 3], names=["Date", "Security"]),
+    )
+
+
 @pytest.mark.parametrize("timezone", [None, "Asia/Tokyo"])
-def test_backtest_replays_transactions_dated_before_the_first_bar(algo_name, timezone):
+@pytest.mark.parametrize(
+    ("options", "positions", "value"),
+    [
+        ({}, [1.0, 3.0, 3.0], 2000.0),
+        # The prior position of 10 cost 900 and is worth 1000 on the first bar.
+        ({"include_prior": True}, [11.0, 13.0, 13.0], 2100.0),
+    ],
+)
+def test_backtest_replays_prior_transactions_on_request(timezone, options, positions, value):
     dates = pd.date_range("2024-01-01", periods=3, tz=timezone)
     data = pd.DataFrame({"a": 100.0}, index=dates)
-    transactions = pd.DataFrame(
-        [(dates[0] - pd.Timedelta(days=31), "a", 10.0, 90.0), (dates[0], "a", 1.0, 100.0), (dates[1], "a", 2.0, 100.0)],
-        columns=["Date", "Security", "quantity", "price"],
-    ).set_index(["Date", "Security"])
-
-    def model(rfqs, target):
-        return rfqs.copy()
-
-    algo = algos.ReplayTransactions("orders") if algo_name == "replay" else algos.SimulateRFQTransactions("orders", model)
-    backtest = bt.Backtest(bt.Strategy("s", [algo]), data, initial_capital=2000.0, additional_data={"bidoffer": {}, "orders": transactions})
+    fills = _transactions_from_before_the_data(dates, 90.0)
+    strategy = bt.Strategy("s", [algos.ReplayTransactions("fills", **options)])
+    backtest = bt.Backtest(strategy, data, initial_capital=2000.0, additional_data={"bidoffer": {}, "fills": fills})
     backtest.run()
 
-    # The opening position of 10 cost 900 and is worth 1000 on the first bar.
-    strategy = backtest.strategy
-    assert strategy.positions.loc[dates, "a"].tolist() == [11.0, 13.0, 13.0]
-    assert strategy.values.loc[dates].tolist() == [2100.0, 2100.0, 2100.0]
+    assert backtest.strategy.positions.loc[dates, "a"].tolist() == positions
+    assert backtest.strategy.values.loc[dates].tolist() == [value] * 3
+
+
+def test_replaying_prior_transactions_requires_their_prices():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    fills = _transactions_from_before_the_data(dates, None)
+    strategy = bt.Strategy("s", [algos.ReplayTransactions("fills", include_prior=True)])
+    backtest = bt.Backtest(strategy, data, additional_data={"bidoffer": {}, "fills": fills})
+
+    with pytest.raises(ValueError, match="before the first bar need a price"):
+        backtest.run()
+
+
+def test_replaying_prior_transactions_ignores_an_unused_price():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    fills = _transactions_from_before_the_data(dates, None, prior_quantity=0.0)
+    strategy = bt.Strategy("s", [algos.ReplayTransactions("fills", include_prior=True)])
+    backtest = bt.Backtest(strategy, data, additional_data={"bidoffer": {}, "fills": fills})
+    backtest.run()
+
+    assert backtest.strategy.positions.loc[dates, "a"].tolist() == [1.0, 3.0, 3.0]
+
+
+def test_replay_transactions_restored_without_include_prior():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    fills = _transactions_from_before_the_data(dates, 90.0)
+    algo = algos.ReplayTransactions("fills")
+    # Instances pickled before the argument existed do not have the attribute.
+    del algo.include_prior
+    backtest = bt.Backtest(bt.Strategy("s", [algo]), data, additional_data={"bidoffer": {}, "fills": fills})
+    backtest.run()
+
+    assert backtest.strategy.positions.loc[dates, "a"].tolist() == [1.0, 3.0, 3.0]
+
+
+def test_backtest_does_not_send_prior_rfqs_to_the_model():
+    dates = pd.date_range("2024-01-01", periods=3)
+    data = pd.DataFrame({"a": 100.0}, index=dates)
+    rfqs = _transactions_from_before_the_data(dates, 90.0)
+    received = []
+
+    def model(rfqs, target):
+        received.extend(rfqs.index.get_level_values("Date"))
+        return rfqs
+
+    strategy = bt.Strategy("s", [algos.SimulateRFQTransactions("rfqs", model)])
+    bt.Backtest(strategy, data, additional_data={"bidoffer": {}, "rfqs": rfqs}).run()
+
+    assert received == list(dates[:2])
 
 
 def test_replay_exported_transaction_prices_with_multiplier():
