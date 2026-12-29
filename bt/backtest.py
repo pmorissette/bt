@@ -76,6 +76,7 @@ def benchmark_random(backtest, random_strategy, nsim=100):
     additional data, and CostModel impact inputs. Each control receives an
     independent copy of additional data. The generated names belong to
     the controls, so the supplied random strategy keeps its name for reuse.
+    Controls are named random_0, random_1, ... skipping the original backtest's name.
 
     Args:
         * backtest (Backtest): A backtest you want to benchmark
@@ -117,9 +118,12 @@ def benchmark_random(backtest, random_strategy, nsim=100):
     volatility = None if backtest.volatility is None else backtest.volatility.iloc[1:]
 
     # create and run random backtests
-    for i in tqdm(range(nsim)):
+    control_id = 0
+    for _ in tqdm(range(nsim)):
+        if f"random_{control_id}" == backtest.name:
+            control_id += 1
         rbt = bt.Backtest(
-            _RandomStrategyTemplate(random_strategy, f"random_{i}"),
+            _RandomStrategyTemplate(random_strategy, f"random_{control_id}"),
             data,
             initial_capital=initial_capital,
             commissions=commissions,
@@ -134,6 +138,7 @@ def benchmark_random(backtest, random_strategy, nsim=100):
         rbt.run()
 
         bts.append(rbt)
+        control_id += 1
 
     # now create new RandomBenchmarkResult
     res = RandomBenchmarkResult(*bts)

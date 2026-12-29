@@ -1255,6 +1255,23 @@ def _make_benchmark_rebalance_strategy(name: str) -> bt.Strategy:
     )
 
 
+@pytest.mark.parametrize(
+    "base_name, controls",
+    [("random_0", ["random_1", "random_2"]), ("random_1", ["random_0", "random_2"])],
+)
+def test_benchmark_random_skips_the_base_name(base_name, controls):
+    dates = pd.date_range("2020-01-01", periods=3)
+    data = pd.DataFrame({"a": [100.0, 110.0, 120.0]}, index=dates)
+    base = bt.Backtest(_make_benchmark_rebalance_strategy("original"), data, name=base_name)
+
+    result = bt.backtest.benchmark_random(base, bt.Strategy("cash"), nsim=2)
+
+    assert result.backtests[base_name] is base
+    assert list(result.r_stats.columns) == controls
+    assert result.b_stats["total_return"] == pytest.approx(0.2)
+    assert list(result.r_stats.loc["total_return"]) == [0.0, 0.0]
+
+
 def test_benchmark_random_reuses_template_without_renaming_it():
     class NamedStrategy(bt.Strategy):
         def use_integer_positions(self, integer_positions):
