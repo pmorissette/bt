@@ -2812,6 +2812,30 @@ def test_dynamic_strategy_inherits_legacy_commissions():
     assert default_child.commission_fn.__self__ is default_child
 
 
+def test_dynamic_fixed_income_strategy():
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"bond": [1.0, 1.0, 1.1]}, index=dates)
+
+    def add_child(target):
+        if target.now == dates[1]:
+            child = FixedIncomeStrategy("child", children=[FixedIncomeSecurity("bond")], parent=target)
+            child.setup_from_parent()
+            target.root.update(target.now)
+            child.transact(100.0, "bond")
+        return True
+
+    backtest = bt.Backtest(FixedIncomeStrategy("parent", [add_child]), prices, initial_capital=0.0)
+    backtest.run()
+
+    parent = backtest.strategy
+    child = parent["child"]
+    assert child.parent is parent
+    assert child.fixed_income
+    assert child.positions.loc[dates, "bond"].tolist() == [0.0, 100.0, 100.0]
+    assert parent.notional_values.loc[dates].tolist() == [0.0, 100.0, 100.0]
+    np.testing.assert_allclose(parent.values.loc[dates], [0.0, 0.0, 10.0], atol=1e-12)
+
+
 def test_strategy_tree_proper_return_calcs():
     s1 = StrategyBase("s1")
     s2 = StrategyBase("s2")
