@@ -454,6 +454,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">fractions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fraction</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -1873,6 +1874,112 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<div class="viewcode-block" id="WeighByStat">
+<a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.WeighByStat">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">WeighByStat</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Sets temp['weights'] in proportion to temp['stat'].</span>
+
+<span class="sd">    This gives more capital to the securities or child strategies with the</span>
+<span class="sd">    higher stat, such as the recent total return. For example, stats of 0.3, 0.1</span>
+<span class="sd">    and -0.2 give weights of 75%, 25% and 0.</span>
+
+<span class="sd">    With by_rank, only the order of the stats counts, and negative ones take</span>
+<span class="sd">    part: the lowest has rank 1, equal stats share their average rank, and the</span>
+<span class="sd">    weights are in proportion to the ranks. The stats above give 50%, 33.3% and</span>
+<span class="sd">    16.7%.</span>
+
+<span class="sd">    If nothing selected can get a weight, because no stat is positive or, with</span>
+<span class="sd">    by_rank, all are missing, this returns False. That stops the stack, so</span>
+<span class="sd">    current positions stay as they are. Set close_if_none to set empty weights</span>
+<span class="sd">    instead, with which Rebalance closes all positions. An empty selection</span>
+<span class="sd">    always sets empty weights, as in WeighEqually.</span>
+
+<span class="sd">    To shift capital each month to the child strategies that did better over the</span>
+<span class="sd">    last three months::</span>
+
+<span class="sd">        bt.Strategy(</span>
+<span class="sd">            "adaptive",</span>
+<span class="sd">            [</span>
+<span class="sd">                bt.algos.RunMonthly(),</span>
+<span class="sd">                bt.algos.SelectAll(),</span>
+<span class="sd">                bt.algos.StatTotalReturn(lookback=pd.DateOffset(months=3)),</span>
+<span class="sd">                bt.algos.WeighByStat(),</span>
+<span class="sd">                bt.algos.Rebalance(),</span>
+<span class="sd">            ],</span>
+<span class="sd">            [strategy_a, strategy_b],</span>
+<span class="sd">        )</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        * by_rank (bool): Use the rank of each stat instead of its value.</span>
+<span class="sd">        * close_if_none (bool): If nothing selected can get a weight, set empty</span>
+<span class="sd">          weights instead of stopping the stack.</span>
+
+<span class="sd">    Sets:</span>
+<span class="sd">        * weights</span>
+
+<span class="sd">    Requires:</span>
+<span class="sd">        * selected</span>
+<span class="sd">        * stat</span>
+
+<span class="sd">    Stats must be real numbers. Selected items with a missing stat get no</span>
+<span class="sd">    weight, and stats of items that are not selected are ignored.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        * TypeError: If a selected item has a non-real stat.</span>
+<span class="sd">        * ValueError: If a selected item has an infinite stat or more than one stat.</span>
+
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">by_rank</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">close_if_none</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">by_rank</span> <span class="o">=</span> <span class="n">by_rank</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">close_if_none</span> <span class="o">=</span> <span class="n">close_if_none</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">return</span> <span class="kc">True</span>
+
+        <span class="n">stat</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"stat"</span><span class="p">]</span>
+        <span class="n">stat</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">selected</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">has_duplicates</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"stat has more than one value for </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">duplicated</span><span class="p">()]</span><span class="o">.</span><span class="n">unique</span><span class="p">())</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">stat</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+        <span class="c1"># Python numbers compare exactly, where float64 would merge large integers.</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">stat</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="n">numbers</span><span class="o">.</span><span class="n">Real</span><span class="p">,</span> <span class="n">Decimal</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">))</span> <span class="ow">or</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">timedelta64</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"stat must be a real number for </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">item</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">generic</span><span class="p">)</span> <span class="k">else</span> <span class="n">value</span><span class="p">)</span>
+        <span class="n">infinite</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">inf</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="n">infinite</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"stat is infinite for </span><span class="si">{</span><span class="n">infinite</span><span class="si">}</span><span class="s2"> as of </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">by_rank</span><span class="p">:</span>
+            <span class="n">_</span><span class="p">,</span> <span class="n">position</span><span class="p">,</span> <span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">),</span> <span class="n">return_inverse</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">return_counts</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">scores</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">counts</span><span class="p">)</span> <span class="o">-</span> <span class="p">(</span><span class="n">counts</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)[</span><span class="n">position</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">scores</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">scores</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Proportional stats must be finite in double precision"</span><span class="p">)</span>
+            <span class="n">scores</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+            <span class="c1"># Scaling by the largest first keeps the sum of extreme stats finite.</span>
+            <span class="k">if</span> <span class="n">scores</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+                <span class="n">scores</span> <span class="o">=</span> <span class="n">scores</span> <span class="o">/</span> <span class="n">scores</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">scores</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">close_if_none</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">False</span>
+            <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">return</span> <span class="kc">True</span>
+
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">scores</span> <span class="o">/</span> <span class="n">scores</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+        <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">weights</span><span class="p">)</span> <span class="k">if</span> <span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">}</span>
+        <span class="k">return</span> <span class="kc">True</span></div>
+
+
+
 <div class="viewcode-block" id="WeighTarget">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.WeighTarget">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">WeighTarget</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
@@ -2926,7 +3033,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    the amount in the `dividends` dataframe and the security's multiplier,</span>
 <span class="sd">    as for its market value. Cash adjustments are made on</span>
 <span class="sd">    the `ex` date given as input, since payment date information is not</span>
-<span class="sd">    easily obtainable.</span>
+<span class="sd">    easily obtainable. In a Strategy's stack, the position is the one held</span>
+<span class="sd">    before the date's trades, including those of a parent strategy: shares</span>
+<span class="sd">    bought on the `ex` date do not receive the dividend and shares sold on it do.</span>
 
 <span class="sd">    Applicable split ratios and dividends must be finite. Nonfinite values</span>
 <span class="sd">    raise ValueError before either action changes portfolio state. Missing</span>
@@ -2934,7 +3043,7 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    In a Strategy's stack, including nested AlgoStacks, splits are applied</span>
 <span class="sd">    even when earlier Algos skip the date. This Algo must still run on</span>
-<span class="sd">    dividend dates to credit the cash. When wrapped in other Algos, splits</span>
+<span class="sd">    dividend dates to credit the cash. When wrapped in other Algos, both</span>
 <span class="sd">    retain their call-time behavior. All dates in the `dividends` and</span>
 <span class="sd">    `splits` dataframes must exist in the price data. Naive dates are read</span>
 <span class="sd">    in the time zone of tz-aware price data. Use timezone-aware action dates</span>
@@ -2954,7 +3063,8 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">dividends</span> <span class="o">=</span> <span class="n">dividends</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mf">0.0</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">splits</span> <span class="o">=</span> <span class="n">splits</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mf">1.0</span><span class="p">)</span>
         <span class="c1"># The last date each strategy had its splits applied, so that a date's</span>
-        <span class="c1"># splits are applied once.</span>
+        <span class="c1"># splits are applied once. On a dividend date, a third item holds the</span>
+        <span class="c1"># positions before the date's trades.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span> <span class="o">=</span> <span class="p">[]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_split_record</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
@@ -2978,6 +3088,16 @@ window.runMermaid = runMermaid;</script>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_dividend_row</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">record</span><span class="p">)</span>
 
+            <span class="n">snapshot</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">"_dividend_positions"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">snapshot</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">snapshot</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">!=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">:</span>
+                <span class="k">del</span> <span class="n">target</span><span class="o">.</span><span class="n">_dividend_positions</span>
+                <span class="n">snapshot</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">_table_date</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">snapshot</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">held</span> <span class="o">=</span> <span class="p">{</span><span class="n">c</span><span class="p">:</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span> <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">child</span><span class="o">.</span><span class="n">_issec</span><span class="p">}</span>
+                    <span class="n">snapshot</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">_dividend_positions</span> <span class="o">=</span> <span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">held</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_split_record</span><span class="p">(</span><span class="n">target</span><span class="p">)[</span><span class="mi">2</span><span class="p">:]</span> <span class="o">=</span> <span class="p">[</span><span class="n">snapshot</span><span class="p">[</span><span class="mi">1</span><span class="p">]]</span>
+
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
         <span class="c1"># Earlier Algos may have bought securities since the pre-valuation check.</span>
         <span class="n">ratios</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ratios</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
@@ -2993,6 +3113,8 @@ window.runMermaid = runMermaid;</script>
 
         <span class="c1"># adjust capital due to dividends</span>
         <span class="k">if</span> <span class="n">dividend_row</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">record</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_record</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+            <span class="n">held</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">record</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="kc">None</span>
             <span class="n">div_inflow</span> <span class="o">=</span> <span class="mf">0.0</span>
             <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dividends</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
@@ -3000,7 +3122,8 @@ window.runMermaid = runMermaid;</script>
                     <span class="k">if</span> <span class="n">div</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">:</span>
                         <span class="c1"># Dividends are per unit of price, so scale by the contract size.</span>
                         <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
-                        <span class="n">payment</span> <span class="o">=</span> <span class="n">_multiply_corporate_action</span><span class="p">(</span><span class="n">div</span><span class="p">,</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span><span class="p">)</span>
+                        <span class="n">position</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span> <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">held</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+                        <span class="n">payment</span> <span class="o">=</span> <span class="n">_multiply_corporate_action</span><span class="p">(</span><span class="n">div</span><span class="p">,</span> <span class="n">position</span><span class="p">)</span>
                         <span class="n">div_inflow</span> <span class="o">+=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">payment</span><span class="p">)</span> <span class="o">*</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">multiplier</span><span class="p">)</span>
 
             <span class="n">target</span><span class="o">.</span><span class="n">adjust</span><span class="p">(</span><span class="n">div_inflow</span><span class="p">,</span> <span class="n">flow</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -3048,10 +3171,18 @@ window.runMermaid = runMermaid;</script>
             <span class="bp">self</span><span class="o">.</span><span class="n">_split_dates</span><span class="o">.</span><span class="n">append</span><span class="p">([</span><span class="n">target</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">])</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">record</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span>
+            <span class="k">del</span> <span class="n">record</span><span class="p">[</span><span class="mi">2</span><span class="p">:]</span>  <span class="c1"># the positions of an earlier dividend date</span>
+        <span class="n">snapshot</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">"_dividend_positions"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">if</span> <span class="n">ratios</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">held</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="n">snapshot</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">snapshot</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="k">else</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">spl</span> <span class="ow">in</span> <span class="n">ratios</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
             <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
             <span class="n">position</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">_position</span>
-            <span class="n">child</span><span class="o">.</span><span class="n">_position</span> <span class="o">=</span> <span class="n">_multiply_corporate_action</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">spl</span><span class="p">,</span> <span class="n">multiply</span><span class="o">=</span><span class="n">operator</span><span class="o">.</span><span class="n">imul</span><span class="p">)</span>
+            <span class="n">split_position</span> <span class="o">=</span> <span class="n">_multiply_corporate_action</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">spl</span><span class="p">,</span> <span class="n">multiply</span><span class="o">=</span><span class="n">operator</span><span class="o">.</span><span class="n">imul</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">held</span><span class="p">:</span>
+                <span class="c1"># A call-time split can happen after a trade. Split only the</span>
+                <span class="c1"># overnight shares for the dividend, independently of that trade.</span>
+                <span class="n">held</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">=</span> <span class="n">_multiply_corporate_action</span><span class="p">(</span><span class="n">held</span><span class="p">[</span><span class="n">c</span><span class="p">],</span> <span class="n">spl</span><span class="p">,</span> <span class="n">multiply</span><span class="o">=</span><span class="n">operator</span><span class="o">.</span><span class="n">imul</span><span class="p">)</span>
+            <span class="n">child</span><span class="o">.</span><span class="n">_position</span> <span class="o">=</span> <span class="n">split_position</span>
             <span class="c1"># A split is not a trade. Record its change so transaction reports can leave it out.</span>
             <span class="n">split_quantities</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="s2">"_split_quantities"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">split_quantities</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>

@@ -149,13 +149,15 @@ long) or outflow (when short) given by the size of the position times
 the amount in the <cite>dividends</cite> dataframe and the security’s multiplier,
 as for its market value. Cash adjustments are made on
 the <cite>ex</cite> date given as input, since payment date information is not
-easily obtainable.</p>
+easily obtainable. In a Strategy’s stack, the position is the one held
+before the date’s trades, including those of a parent strategy: shares
+bought on the <cite>ex</cite> date do not receive the dividend and shares sold on it do.</p>
 <p>Applicable split ratios and dividends must be finite. Nonfinite values
 raise ValueError before either action changes portfolio state. Missing
 values retain the no-action meanings described below.</p>
 <p>In a Strategy’s stack, including nested AlgoStacks, splits are applied
 even when earlier Algos skip the date. This Algo must still run on
-dividend dates to credit the cash. When wrapped in other Algos, splits
+dividend dates to credit the cash. When wrapped in other Algos, both
 retain their call-time behavior. All dates in the <cite>dividends</cite> and
 <cite>splits</cite> dataframes must exist in the price data. Naive dates are read
 in the time zone of tz-aware price data. Use timezone-aware action dates
@@ -1663,6 +1665,70 @@ i.e. 0=no tracking, 1=first level only, etc. More levels is more expensive.</p><
 <dt>Modifies:</dt><dd><ul class="simple">
 <li><p>The “risk” attribute on the target and all its children</p></li>
 <li><p>If history==True, the “risks” attribute on the target and all its children</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="bt.algos.WeighByStat">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">WeighByStat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">by_rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">close_if_none</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#WeighByStat"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.WeighByStat" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
+<p>Sets temp[‘weights’] in proportion to temp[‘stat’].</p>
+<p>This gives more capital to the securities or child strategies with the
+higher stat, such as the recent total return. For example, stats of 0.3, 0.1
+and -0.2 give weights of 75%, 25% and 0.</p>
+<p>With by_rank, only the order of the stats counts, and negative ones take
+part: the lowest has rank 1, equal stats share their average rank, and the
+weights are in proportion to the ranks. The stats above give 50%, 33.3% and
+16.7%.</p>
+<p>If nothing selected can get a weight, because no stat is positive or, with
+by_rank, all are missing, this returns False. That stops the stack, so
+current positions stay as they are. Set close_if_none to set empty weights
+instead, with which Rebalance closes all positions. An empty selection
+always sets empty weights, as in WeighEqually.</p>
+<p>To shift capital each month to the child strategies that did better over the
+last three months:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span>
+    <span class="s2">"adaptive"</span><span class="p">,</span>
+    <span class="p">[</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunMonthly</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectAll</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">StatTotalReturn</span><span class="p">(</span><span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">3</span><span class="p">)),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighByStat</span><span class="p">(),</span>
+        <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">(),</span>
+    <span class="p">],</span>
+    <span class="p">[</span><span class="n">strategy_a</span><span class="p">,</span> <span class="n">strategy_b</span><span class="p">],</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>by_rank</strong> (<em>*</em>) – Use the rank of each stat instead of its value.</p></li>
+<li><p><strong>close_if_none</strong> (<em>*</em>) – If nothing selected can get a weight, set empty
+weights instead of stopping the stack.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="simple">
+<dt>Sets:</dt><dd><ul class="simple">
+<li><p>weights</p></li>
+</ul>
+</dd>
+<dt>Requires:</dt><dd><ul class="simple">
+<li><p>selected</p></li>
+<li><p>stat</p></li>
+</ul>
+</dd>
+</dl>
+<p>Stats must be real numbers. Selected items with a missing stat get no
+weight, and stats of items that are not selected are ignored.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>* TypeError</strong> – If a selected item has a non-real stat.</p></li>
+<li><p><strong>* ValueError</strong> – If a selected item has an infinite stat or more than one stat.</p></li>
 </ul>
 </dd>
 </dl>
