@@ -635,7 +635,7 @@ class SelectThese(Algo):
     Sets temp['selected'] with a set list of tickers.
 
     Args:
-        * ticker (list): List of tickers to select.
+        * tickers (list): List of tickers to select.
         * include_no_data (bool): Include securities that do not have data?
         * include_negative (bool): Include securities that have negative
           or zero prices?
@@ -1572,7 +1572,7 @@ class WeighERC(Algo):
         * maximum_iterations (int): Maximum iterations in iterative solutions
           (default 100).
         * tolerance (float): Tolerance level in iterative solutions (default 1E-8).
-
+        * lag (DateOffset): offset from now to the window's end (default zero).
 
     Sets:
         * weights
@@ -1647,6 +1647,7 @@ class WeighMeanVar(Algo):
         * covar_method (str): method used to estimate the covariance. See ffn's
           calc_mean_var_weights for more details.
         * rf (float): risk-free rate used in optimization.
+        * lag (DateOffset): offset from now to the window's end (default zero).
 
     Sets:
         * weights
@@ -2969,11 +2970,11 @@ class Not(Algo):
     """
     Flow control Algo
 
-    It is usful for "inverting" other flow control algos,
-    For example Not( RunAfterDate(...) ), Not( RunAfterDays(...) ), etc
+    Inverts the result of a flow control Algo, for example
+    Not(RunAfterDate(...)) or Not(RunAfterDays(...)).
 
     Args:
-        * list_of_algos (Algo): The algo to run and invert the return value of
+        * algo (Algo): The Algo whose return value is inverted.
     """
 
     def __init__(self, algo):
@@ -3532,7 +3533,7 @@ class UpdateRisk(Algo):
     still propagates for downstream handling, and missing security columns still contribute zero.
 
     Args:
-        * name (str): the name of the risk measure (IR01, PVBP, IsIndustials, etc).
+        * measure (str): The name of the risk measure (e.g. IR01 or PVBP).
           The name must coincide with the keys of the dictionary passed to additional_data as the
           "unit_risk" argument.
         * history (int): The level of depth in the tree at which to track the time series of risk numbers.
