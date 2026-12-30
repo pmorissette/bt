@@ -9,6 +9,7 @@ import operator
 import random
 import re
 from collections.abc import Iterator
+from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -3014,6 +3015,204 @@ class Or(Algo):
             res = res | tempRes
 
         return res
+
+
+class WalkForward(Algo):
+    """
+    Chooses between candidate algo stacks by their recent backtest and runs the
+    chosen one until the next choice.
+
+    This is walk-forward optimization. Whenever ``schedule`` returns True, every
+    candidate is backtested on its own over the training window that ends on the
+    current date. The candidate with the best ``metric`` then runs on the target
+    from that date until the schedule fires again. Prices after the current date
+    are never used to choose, so the returns of the strategy are out-of-sample.
+
+    For example, choose the length of a momentum signal every quarter from the
+    last two years::
+
+        candidates = {
+            months: [
+                bt.algos.RunMonthly(),
+                bt.algos.SelectAll(),
+                bt.algos.SelectMomentum(3, lookback=pd.DateOffset(months=months)),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ]
+            for months in (1, 3, 6, 12)
+        }
+        strategy = bt.Strategy(
+            "walk forward",
+            [bt.algos.WalkForward(candidates, bt.algos.RunQuarterly(), lookback=pd.DateOffset(years=2))],
+        )
+
+    The target trades as one continuous backtest: positions and capital carry
+    over when the choice changes, and moving from one candidate to the next pays
+    the usual transaction costs. A newly chosen candidate trades when its own
+    algos say so, so a monthly candidate chosen in the middle of a month keeps
+    the existing positions until the next month. It starts from a fresh copy of
+    its algos; a candidate that is chosen again keeps its state.
+
+    A training backtest starts without positions, with the current value of the
+    target as capital, and uses the target's commissions, integer position
+    setting, security multipliers and additional data. Algos placed before
+    WalkForward in the stack don't run in training, so put whatever a candidate
+    needs, such as its selection, in the candidate.
+
+    Args:
+        * candidates (dict): Algo, or list of algos, by label. A label can be any
+          hashable value, such as a tuple of parameters.
+        * schedule (Algo): Algo that returns True on the dates to choose, for
+          example ``RunQuarterly()``. It is called on every date.
+        * lookback (DateOffset): Length of the training window. It must leave
+          room for the lookback periods of the candidates.
+        * metric (str or callable): Score of a candidate, higher is better: a
+          statistic of ffn's PerformanceStats, such as ``daily_sharpe`` or
+          ``total_return``, or a function that takes the completed training
+          Backtest and returns a number. As in any Backtest, the statistics start
+          with a candidate's first trade.
+        * anchored (bool): Start every training window on the first date of the
+          data instead of ``lookback`` before the current date.
+        * min_count (int): Number of dates the last ``lookback`` must contain
+          before the first choice is made. If not provided, ffn's
+          get_num_days_required is used, as in SelectHasData.
+        * lag (DateOffset): Time between the end of the training window and the
+          current date.
+
+    Sets:
+        * perm['walk_forward']: dict with two entries, each with one row for every
+          date a choice was made: ``scores``, a DataFrame with a column per
+          candidate, and ``selected``, a Series of labels.
+
+    Returns the result of the chosen candidate, or False while there is none.
+    Candidates with a missing score or that go bankrupt in training can't be
+    chosen. Among equal scores the first candidate wins. If no candidate can be
+    chosen, the previous one stays.
+
+    Raises:
+        * NotImplementedError: If the target is a fixed income strategy, has
+          children other than Security, or uses a CostModel, because the training
+          backtests could not reproduce them.
+    """
+
+    def __init__(
+        self,
+        candidates,
+        schedule,
+        lookback=_DEFAULT_LOOKBACK,
+        metric="daily_sharpe",
+        anchored=False,
+        min_count=None,
+        lag=_DEFAULT_LAG,
+    ):
+        super().__init__()
+        if not isinstance(candidates, dict):
+            raise TypeError("candidates must be a dict of algos by label")
+        if not candidates:
+            raise ValueError("candidates must not be empty")
+        if not callable(schedule):
+            raise TypeError("schedule must be an Algo")
+        self.candidates = {label: AlgoStack(*algos) if isinstance(algos, (list, tuple)) else AlgoStack(algos) for label, algos in candidates.items()}
+        self.schedule = schedule
+        self.lookback = lookback
+        self.metric = metric
+        self.anchored = anchored
+        self.min_count = bt.ffn.get_num_days_required(lookback) if min_count is None else min_count
+        self.lag = lag
+        # Position of the chosen candidate, and the copy of its algos that runs on the target.
+        self._chosen = None
+        self._live = None
+
+    def _on_new_date(self, target):
+        if self._live is not None:
+            self._live._on_new_date(target)
+
+    def _training_window(self, target):
+        """Returns the first and last date to train on, or None if there are too few."""
+        end = target.now - self.lag
+        # The first row is the reference date added by Backtest.
+        dates = target.universe.index[1:]
+        recent = dates[(dates >= end - self.lookback) & (dates <= end)]
+        if len(recent) < max(self.min_count, 1):
+            return None
+        return (dates[0] if self.anchored else recent[0]), recent[-1]
+
+    def _training_children(self, target):
+        """Returns new Security children for a target that was given children."""
+        if not target._original_children_are_present:
+            return None
+        known = {**target._lazy_children, **target.children}
+        return [bt.Security(name, multiplier=known[name].multiplier) if name in known else name for name in target.universe.columns]
+
+    def _score(self, stack, target, start, end):
+        commission_fn = target.commission_fn
+        if getattr(commission_fn, "__func__", None) is bt.core.StrategyBase._dflt_comm_fn:
+            commission_fn = None
+
+        # Frames that follow the prices are cut to the window, which lets Backtest add its reference row again.
+        dates = target._original_data.index
+        additional_data = {}
+        for key, value in target._setup_kwargs.items():
+            if isinstance(value, (pd.DataFrame, pd.Series)) and value.index.equals(dates):
+                additional_data[key] = value.loc[start:end]
+            else:
+                additional_data[key] = deepcopy(value)
+
+        backtest = bt.Backtest(
+            bt.Strategy(target.name, [stack], children=self._training_children(target)),
+            target.universe.loc[start:end],
+            # A child strategy can have no capital yet.
+            initial_capital=target.value if target.value > 0 else 1000000.0,
+            commissions=deepcopy(commission_fn),
+            integer_positions=target.integer_positions,
+            additional_data=additional_data,
+        )
+        backtest.run()
+        if backtest.strategy.bankrupt:
+            return np.nan
+        if callable(self.metric):
+            score = self.metric(backtest)
+        elif self.metric in backtest.stats.stats.index:
+            score = backtest.stats.stats[self.metric]
+        else:
+            raise ValueError(f"metric {self.metric!r} is not a statistic of ffn's PerformanceStats")
+        return np.nan if pd.isna(score) else float(score)
+
+    def _choose(self, target):
+        if target.fixed_income:
+            raise NotImplementedError("WalkForward does not support fixed income strategies")
+        if any(type(child) is not bt.Security for child in [*target.children.values(), *target._lazy_children.values()]):
+            raise NotImplementedError("WalkForward only supports children of type Security")
+        if getattr(target, "_cost_model_tree_wired", None) is not None:
+            raise NotImplementedError("WalkForward does not support a CostModel, only commission functions")
+
+        window = self._training_window(target)
+        if window is None:
+            return
+
+        labels = list(self.candidates)
+        scores = np.array([self._score(stack, target, *window) for stack in self.candidates.values()])
+        scored = np.flatnonzero(~np.isnan(scores))
+        if len(scored):
+            best = int(scored[np.argmax(scores[scored])])
+            if best != self._chosen:
+                self._chosen = best
+                self._live = deepcopy(self.candidates[labels[best]])
+
+        # Labels can be tuples, which pandas would otherwise expand.
+        selected = np.empty(1, dtype=object)
+        selected[0] = None if self._chosen is None else labels[self._chosen]
+        scores = pd.DataFrame([scores], index=[target.now], columns=pd.Index(labels, tupleize_cols=False))
+        selected = pd.Series(selected, index=[target.now])
+        if "walk_forward" in target.perm:
+            scores = pd.concat([target.perm["walk_forward"]["scores"], scores])
+            selected = pd.concat([target.perm["walk_forward"]["selected"], selected])
+        target.perm["walk_forward"] = {"scores": scores, "selected": selected}
+
+    def __call__(self, target):
+        if self.schedule(target):
+            self._choose(target)
+        return False if self._live is None else self._live(target)
 
 
 class SelectTypes(Algo):
