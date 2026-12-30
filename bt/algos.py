@@ -785,7 +785,8 @@ class SelectN(Algo):
             # Whole-number floats like 2.0 cannot slice a Series.
             keep_n = int(self.n)
 
-        sel = list(stat[:keep_n].index)
+        # Slicing the Series can treat keep_n as a label on a float index.
+        sel = list(stat.index[:keep_n])
 
         if self.all_or_none and len(sel) < keep_n:
             sel = []

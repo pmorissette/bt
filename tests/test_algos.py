@@ -3842,6 +3842,19 @@ def test_select_n():
     assert len(selected) == 0
 
 
+@pytest.mark.parametrize(("descending", "ticker", "value"), [(True, 110.0, 3600.0), (False, 90.0, 1500.0)])
+def test_select_n_ranks_float_labels_by_position(descending, ticker, value):
+    dates = pd.date_range("2024-01-02", periods=2)
+    prices = pd.DataFrame({90.0: [100.0, 50.0], 100.0: 100.0, 110.0: [100.0, 120.0]}, index=dates)
+    scores = pd.DataFrame([[1, 2, 3]], index=dates[:1], columns=prices.columns)
+    stack = [algos.SetStat(scores), algos.SelectN(1, sort_descending=descending), algos.WeighEqually(), algos.Rebalance()]
+    backtest = bt.Backtest(bt.Strategy("s", stack), prices, initial_capital=3000.0)
+    backtest.run()
+
+    assert backtest.strategy.value == value
+    assert backtest.strategy.positions.loc[dates[0]].to_dict() == {ticker: 30.0}
+
+
 def test_select_n_sorts_without_inplace():
     # pandas 3.1 deprecates sort_values(inplace=True), and pandas 4 removes the keyword
     algo = algos.SelectN(n=1, sort_descending=True)
