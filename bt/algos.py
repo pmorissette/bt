@@ -1897,6 +1897,8 @@ class LimitVolume(Algo):
           limit, and a missing volume counts as zero. A missing date skips the
           rebalance. Naive dates are read in the time zone of tz-aware price data.
         * limit (float): Largest fraction of the volume to trade.
+          For whole positions and a float16 or float32 limit, use the decimal
+          spellings of the limit and volume before rounding down.
 
     Raises:
         * ValueError: If the limit is not finite and positive, or a volume is negative.
@@ -1911,15 +1913,16 @@ class LimitVolume(Algo):
         self.limit = limit
 
     def __call__(self, target):
-        volume = target.get_data(self.volume) if isinstance(self.volume, str) else self.volume
-        date = _table_date(volume, target.now)
+        table = target.get_data(self.volume) if isinstance(self.volume, str) else self.volume
+        date = _table_date(table, target.now)
         if date is None:
             return False
-        volume = volume.loc[date]
+        volume = table.loc[date]
         limit = self.limit
-        if type(limit) in (np.float16, np.float32) and target.integer_positions:
-            # Use the same decimal fraction as the whole-unit check below.
-            limit = float(str(limit))
+        if type(limit) is np.ndarray and limit.ndim == 0:
+            limit = limit[()]
+        decimal_limit = Fraction(str(limit)) if target.integer_positions and type(limit) in (np.float16, np.float32) else None
+        factor = float(decimal_limit if decimal_limit is not None else limit)
 
         limits = {}
         for name in target.children.keys() | target.temp["weights"].keys():
@@ -1928,19 +1931,25 @@ class LimitVolume(Algo):
             child = target.children.get(name, target._lazy_children.get(name))
             if child is not None and not isinstance(child, SecurityBase):
                 continue
-            traded = volume[name]
+            # A mixed-dtype row can widen the volume before it is converted to decimal.
+            traded = table.at[date, name] if decimal_limit is not None else volume[name]
             if pd.isna(traded):
                 traded = 0.0
             if traded < 0:
                 raise ValueError(f"volume of {name} is negative as of {target.now}")
-            units = float(traded) * float(limit)
+            units = float(traded) * factor
             if not math.isfinite(units):
                 continue
             if target.integer_positions:
                 # Resolve products such as 0.29 * 100 without rounding actual sub-share limits up.
-                whole = math.floor(units)
-                if abs(units - round(units)) <= math.ulp(units):
-                    whole = math.floor(Fraction(str(traded)) * Fraction(str(self.limit)))
+                if decimal_limit is not None:
+                    if isinstance(traded, (bool, np.bool_)):
+                        traded = int(traded)
+                    whole = math.floor(Fraction(str(traded)) * decimal_limit)
+                elif abs(units - round(units)) <= math.ulp(units):
+                    whole = math.floor(Fraction(str(traded)) * Fraction(str(limit)))
+                else:
+                    whole = math.floor(units)
                 units = float(whole)
                 if units > whole:
                     units = math.nextafter(units, 0.0)

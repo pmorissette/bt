@@ -4673,12 +4673,32 @@ def test_limit_volume_rounds_down_to_whole_units(limit, volume, expected):
     assert positions["a"].tolist() == [expected]
 
 
-@pytest.mark.parametrize("limit, volume, expected", [(np.float16(0.1), 100.0, 10.0), (np.float32(0.29), 100.0, 29.0), (np.float32(0.29), 99.99999999995, 28.0)])
+@pytest.mark.parametrize(
+    "limit, volume, expected",
+    [
+        (np.float16(0.1), 100.0, 10.0),
+        (np.float32(0.29), 100.0, 29.0),
+        (np.array(0.29, dtype=np.float32), 100.0, 29.0),
+        (np.float32(0.29), 99.99999999995, 28.0),
+        (np.float32(0.29), True, 0.0),
+    ],
+)
 def test_limit_volume_preserves_narrow_decimal_fractions(limit, volume, expected):
-    # At 29% of 100, float32 ate my brother's share of Rodopsko Chudo.
-    positions = _run_limit_volume({"YOGURT": [1.0]}, {"YOGURT": [volume]}, limit=limit)
+    positions = _run_limit_volume({"YOGURT": [1.0]}, {"YOGURT": [volume]}, limit=limit, children=[bt.Security("YOGURT")])
 
     assert positions["YOGURT"].tolist() == [expected]
+
+
+@pytest.mark.parametrize("mixed_dtypes", [False, True])
+def test_limit_volume_does_not_round_up_a_narrow_decimal_cap(mixed_dtypes):
+    volume = {"a": np.array([23.076923], dtype=np.float32)}
+    if mixed_dtypes:
+        volume["b"] = [100.0]
+
+    # The decimal product is 2.99999999, even though widening the volume first makes it exceed 3.
+    positions = _run_limit_volume({"a": [1.0]}, volume, limit=np.float32(0.13))
+
+    assert positions["a"].tolist() == [2.0]
 
 
 def test_limit_volume_does_not_exceed_fractional_cap():
