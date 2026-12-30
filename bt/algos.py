@@ -2384,9 +2384,20 @@ class CorporateActions(Algo):
                 # As in __call__, check the dividends before a split changes portfolio state.
                 self._dividend_row(target)
             self._split(target, ratios, record)
-            # A parent trades before this Algo is called, so keep the positions that receive the dividend.
+
+            snapshot = getattr(target, "_dividend_positions", None)
+            if snapshot is not None and snapshot[0] != target.now:
+                del target._dividend_positions
+                snapshot = None
+            if snapshot is not None:
+                # A later CorporateActions hook can also split these shares before trading.
+                for c in ratios:
+                    snapshot[1][c] = target.children[c]._position
             if _table_date(self.dividends, target.now) is not None:
-                self._split_record(target)[2:] = [{c: child._position for c, child in target.children.items() if child._issec}]
+                if snapshot is None:
+                    held = {c: child._position for c, child in target.children.items() if child._issec}
+                    snapshot = target._dividend_positions = (target.now, held)
+                self._split_record(target)[2:] = [snapshot[1]]
 
     def __call__(self, target):
         # Earlier Algos may have bought securities since the pre-valuation check.

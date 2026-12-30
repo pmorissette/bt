@@ -712,6 +712,28 @@ def test_dividend_is_paid_on_shares_held_before_the_ex_date(structure, weights):
     assert backtest.strategy.values.iloc[-1] == pytest.approx(100_000.0)
 
 
+@pytest.mark.parametrize("separate_split", [False, True])
+def test_dividend_uses_shares_after_same_date_split(separate_split):
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 49.0, 49.0]}, index=dates)
+    dividends = pd.DataFrame({"a": [1.0]}, index=dates[1:2])
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:2])
+    if separate_split:
+        actions = [bt.algos.CorporateActions(dividends, pd.DataFrame()), bt.AlgoStack(bt.algos.CorporateActions(pd.DataFrame(), splits))]
+    else:
+        actions = [bt.algos.CorporateActions(dividends, splits)]
+    weights = pd.DataFrame({"a": [1.0, 0.0]}, index=dates[:2])
+    trade = bt.AlgoStack(bt.algos.WeighTarget(weights), bt.algos.Rebalance())
+    strategy = bt.Strategy("s", [bt.algos.Or([trade, bt.algos.RunAfterDate("2000-01-01")]), *actions])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000, progress_bar=False)
+    backtest.run()
+
+    # The first day's ten shares split into twenty and earn $1 each, even
+    # though the strategy has sold them by the time the dividend is credited.
+    assert backtest.positions.loc[dates, "a"].tolist() == [10, 0, 0]
+    assert backtest.strategy.value == pytest.approx(1000)
+
+
 class _StackWithoutInit(bt.AlgoStack):
     def __init__(self, *algos):
         self.algos = algos
