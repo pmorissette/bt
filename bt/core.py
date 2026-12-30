@@ -76,7 +76,7 @@ def _carry_observation(series, inow):
     return series.iloc[inow]
 
 
-def _aggregate_security_history(securities, get_history):
+def _aggregate_security_series(securities, get_history):
     """Collect owned histories and sum securities sharing a name."""
     # Copy the first history before later getters can change it. Building a
     # dict and using add avoids chained column writes under pandas Copy-on-Write.
@@ -86,7 +86,20 @@ def _aggregate_security_history(securities, get_history):
             cols[x.name] = cols[x.name].add(get_history(x), fill_value=0)
         else:
             cols[x.name] = get_history(x).copy()
-    return pd.DataFrame(cols)
+    return cols
+
+
+def _aggregate_security_history(securities, get_history):
+    return pd.DataFrame(_aggregate_security_series(securities, get_history))
+
+
+def _transaction_frame(histories):
+    frame = pd.DataFrame(histories)
+    if isinstance(frame.columns, pd.MultiIndex):
+        # Keep each security on one level when unstacking. Use the original
+        # names because pandas pads shorter tuples when building a MultiIndex.
+        frame.columns = pd.Index(list(histories), tupleize_cols=False)
+    return frame
 
 
 def _security_trades(security):
@@ -1421,10 +1434,10 @@ class StrategyBase(Node):
         """
         # get prices for each security in the strategy & create unstacked
         # series
-        prc = pd.DataFrame({x.name: x.prices for x in self.securities}).unstack()
+        prc = _transaction_frame({x.name: x.prices for x in self.securities}).unstack()
 
         # Keep position reads after all prices: history getters may refresh state.
-        positions = _aggregate_security_history(self.securities, attrgetter("positions"))
+        positions = _transaction_frame(_aggregate_security_series(self.securities, attrgetter("positions")))
         if len(positions.columns) == 0:
             securities = self._universe.columns
             if isinstance(securities, pd.CategoricalIndex):
@@ -1459,7 +1472,7 @@ class StrategyBase(Node):
                     adjustments[x.name] = adjustments[x.name].add(paid, fill_value=0)
                 else:
                     adjustments[x.name] = paid.copy()
-            bidoffer = pd.DataFrame(adjustments).unstack()
+            bidoffer = _transaction_frame(adjustments).unstack()
             prc += bidoffer / trades
 
         res = pd.DataFrame({"price": prc, "quantity": trades}).dropna(subset=["quantity"])
