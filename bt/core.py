@@ -514,6 +514,7 @@ class StrategyBase(Node):
     """
 
     _net_flows = cy.declare(cy.double)
+    _recorded_flows = cy.declare(cy.double)
     _last_value = cy.declare(cy.double)
     _last_notl_value = cy.declare(cy.double)
     _last_price = cy.declare(cy.double)
@@ -531,6 +532,7 @@ class StrategyBase(Node):
 
         # helper vars
         self._net_flows = 0
+        self._recorded_flows = 0.0
         self._last_value = 0
         self._last_notl_value = 0
         self._last_price = PAR
@@ -549,6 +551,12 @@ class StrategyBase(Node):
         self._paper_trade = False
         self._positions = None
         self.bankrupt = False
+
+    def __setstate__(self, state):
+        super().__setstate__(state)
+        if "_recorded_flows" not in state:
+            # An older pickle may have pending adjustments. Revalue on the next update.
+            self._recorded_flows = math.nan
 
     @property
     def price(self):
@@ -767,6 +775,7 @@ class StrategyBase(Node):
         self._cash_arr = arrays["cash"]
         self._fees_arr = arrays["fees"]
         self._all_flows_arr = arrays["flows"]
+        self._recorded_flows = 0.0
         if self._bidoffer_set:
             self._bidoffers_paid_arr = arrays["bidoffer_paid"]
 
@@ -857,6 +866,7 @@ class StrategyBase(Node):
             newpt = True
         elif date != self.now:
             self._net_flows = 0
+            self._recorded_flows = 0.0
             self._last_price = self._price
             self._last_value = self._value
             self._last_notl_value = self._notl_value
@@ -914,10 +924,8 @@ class StrategyBase(Node):
             self.bankrupt = True
             self.flatten()
 
-        # update data if this value is different or
-        # if now has changed - avoid all this if not since it
-        # won't change
-        if newpt or not is_zero(self._value - val) or not is_zero(self._notl_value - notl_val):
+        # A flow can offset same-day P&L, leaving value and notional unchanged.
+        if newpt or not is_zero(self._value - val) or not is_zero(self._notl_value - notl_val) or self._net_flows != self._recorded_flows:
             self._value = val
             self._values_arr[inow] = val
 
@@ -1031,6 +1039,7 @@ class StrategyBase(Node):
         self._cash_arr[inow] = self._capital
         self._fees_arr[inow] = self._last_fee + child_fees
         self._all_flows_arr[inow] = self._net_flows
+        self._recorded_flows = self._net_flows
 
         # update paper trade if necessary
         if self._paper_trade:

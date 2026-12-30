@@ -83,6 +83,18 @@ def test_backtest_accepts_monotonic_duplicate_dates():
     assert actual.dates[1:].equals(data.index)
 
 
+@pytest.mark.parametrize("trade, expected_return", [(False, 0.0), (True, 0.1)], ids=["cash-only", "buy-after-duplicates"])
+def test_backtest_holds_cash_on_duplicate_dates(trade, expected_return):
+    dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-02", "2024-01-03", "2024-01-04"])
+    prices = pd.DataFrame({"a": [100.0, 100.0, 100.0, 100.0, 110.0]}, index=dates)
+    algos = [bt.algos.RunOnDate(dates[3]), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()] if trade else []
+    backtest = bt.Backtest(bt.Strategy("portfolio", algos), prices, initial_capital=1000.0)
+    backtest.run()
+
+    np.testing.assert_allclose(backtest.strategy.prices, [100.0] * 5 + [110.0 if trade else 100.0])
+    assert backtest.stats.total_return == pytest.approx(expected_return)
+
+
 def test_backtest_auto_name():
     s = mock.MagicMock()
     s.name = "s"
@@ -1133,6 +1145,29 @@ def test_nested_capital_flow_is_neutral_in_result():
         check_names=False,
     )
     assert result.stats.loc["total_return", "nested"] == pytest.approx(0.0)
+
+
+def test_withdrawing_dividend_preserves_return():
+    dates = pd.date_range("2024-01-01", periods=3)
+    prices = pd.DataFrame({"a": 100.0}, index=dates)
+    dividends = pd.DataFrame({"a": [1.0]}, index=dates[1:2])
+    strategy = bt.Strategy(
+        "portfolio",
+        [
+            bt.algos.CorporateActions(dividends, pd.DataFrame()),
+            bt.algos.RunOnce(),
+            bt.algos.WeighSpecified(a=1.0),
+            bt.algos.Rebalance(),
+            bt.algos.run_always(bt.AlgoStack(bt.algos.RunOnDate(dates[1]), bt.algos.CapitalFlow(-10.0))),
+        ],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000.0)
+    backtest.run()
+
+    np.testing.assert_allclose(backtest.strategy.values, 1000.0)
+    np.testing.assert_allclose(backtest.strategy.flows, [1000.0, 0.0, -10.0, 0.0])
+    np.testing.assert_allclose(backtest.strategy.prices, [100.0, 100.0, 101.0, 101.0])
+    assert backtest.stats.total_return == pytest.approx(0.01)
 
 
 @pytest.mark.parametrize("amount", [500.0, -500.0, -1000.0])

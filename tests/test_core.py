@@ -904,6 +904,40 @@ def test_strategybase_adjust_does_not_propagate_non_flow():
     assert root.price == pytest.approx(110.0)
 
 
+@pytest.mark.parametrize(
+    "strategy_type, pnl, expected_price",
+    [(Strategy, 10.0, 101.0), (FixedIncomeStrategy, 10.0, 102.0), (Strategy, -10.0, 99.0), (FixedIncomeStrategy, -10.0, 98.0)],
+)
+def test_return_when_cash_flow_offsets_pnl(strategy_type, pnl, expected_price):
+    dates = pd.date_range("2024-01-01", periods=2)
+    strategy = strategy_type("portfolio")
+    strategy.setup(pd.DataFrame({"asset": 100.0}, index=dates))
+    strategy.adjust(1000.0)
+    strategy.update(dates[0])
+    strategy.transact(5, "asset")
+    strategy.update(dates[0])
+    strategy.update(dates[1])
+
+    # Withdraw a dividend or deposit enough to cover a fee.
+    strategy.adjust(pnl, flow=False)
+    strategy.adjust(-pnl)
+    strategy.update(dates[1])
+
+    assert strategy.value == 1000.0
+    assert strategy.notional_value == 500.0
+    assert strategy.flows.iloc[-1] == -pnl
+    assert strategy.price == pytest.approx(expected_price)
+    assert strategy.prices.iloc[-1] == pytest.approx(expected_price)
+
+    # Reversing both adjustments brings the day's net flow back to zero.
+    strategy.adjust(-pnl, flow=False)
+    strategy.adjust(pnl)
+    strategy.update(dates[1])
+    assert strategy.flows.iloc[-1] == 0.0
+    assert strategy.price == pytest.approx(100.0)
+    assert strategy.prices.iloc[-1] == pytest.approx(100.0)
+
+
 def test_strategybase_tree_update():
     c1 = SecurityBase("c1")
     c2 = SecurityBase("c2")
