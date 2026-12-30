@@ -3629,3 +3629,477 @@ def test_result_accepts_numpy_integer_backtest_index():
     for i in np.arange(2):
         pd.testing.assert_frame_equal(res.get_weights(i), res.get_weights(int(i)))
         pd.testing.assert_frame_equal(res.get_security_weights(i), res.get_security_weights(int(i)))
+
+
+@pytest.mark.parametrize(
+    ("names", "query", "expected_index"),
+    [
+        pytest.param((20, 60), 20, 0, id="out-of-range-first"),
+        pytest.param((20, 60), 60, 1, id="out-of-range-second"),
+        pytest.param((20, 60), np.int64(20), 0, id="out-of-range-numpy"),
+        pytest.param((20, 60), 0, 0, id="positional-fallback-first"),
+        pytest.param((20, 60), np.int64(1), 1, id="positional-fallback-numpy"),
+        pytest.param((20, 60), -1, 1, id="positional-fallback-negative"),
+        pytest.param((1, "other"), 1, 0, id="colliding-name-beats-position"),
+        pytest.param((1, "other"), np.int64(1), 0, id="colliding-numpy-name"),
+        pytest.param((1, "other"), 0, 0, id="non-colliding-zero-position"),
+        pytest.param((1, "other"), -1, 1, id="non-colliding-negative-position"),
+        pytest.param((1, 0), 1, 0, id="swapped-one-matches-name"),
+        pytest.param((1, 0), 0, 1, id="swapped-zero-matches-name"),
+        pytest.param(("0", 0), "0", 0, id="str-zero-matches-str-name"),
+        pytest.param(("0", 0), 0, 1, id="int-zero-matches-int-name"),
+        pytest.param((-1, 20), -1, 0, id="negative-name-beats-position"),
+    ],
+)
+def test_result_resolves_integer_backtest_names_before_positions(names, query, expected_index):
+    dates = pd.date_range("2024-01-02", periods=5, freq="B")
+    data = pd.DataFrame(
+        {
+            "a": [100.0, 105.0, 110.0, 115.0, 120.0],
+            "b": [100.0, 95.0, 90.0, 85.0, 80.0],
+        },
+        index=dates,
+    )
+    first = bt.Backtest(
+        bt.Strategy("long_a", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[0],
+        progress_bar=False,
+    )
+    second = bt.Backtest(
+        bt.Strategy("long_b", [bt.algos.RunOnce(), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[1],
+        progress_bar=False,
+    )
+    res = bt.run(first, second)
+    expected_backtest = (first, second)[expected_index]
+    expected_security = ("a", "b")[expected_index]
+
+    pd.testing.assert_frame_equal(res.get_weights(query), expected_backtest.weights)
+    pd.testing.assert_frame_equal(res.get_security_weights(query), expected_backtest.security_weights)
+    assert list(res.get_security_weights(query).columns) == [expected_security]
+    assert res[query].total_return == pytest.approx(expected_backtest.stats.total_return)
+
+    with pytest.raises(IndexError):
+        res.get_weights(99)
+    with pytest.raises(IndexError):
+        res.get_weights(-3)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        pytest.param(("first", 0), id="str-and-int-zero"),
+        pytest.param((1, 0), id="int-one-and-int-zero"),
+        pytest.param(("0", 0), id="str-zero-and-int-zero"),
+        pytest.param(("first", False), id="str-and-false"),
+        pytest.param(("first", 0.0), id="str-and-float-zero"),
+    ],
+)
+def test_result_omitted_argument_keeps_first_entry_with_integer_backtest_name(names, capsys):
+    import inspect
+    from matplotlib import pyplot as plt
+
+    plt.switch_backend("Agg")
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    data = pd.DataFrame(
+        {
+            "a": np.linspace(100.0, 120.0, len(dates)),
+            "b": np.linspace(100.0, 80.0, len(dates)),
+        },
+        index=dates,
+    )
+    first = bt.Backtest(
+        bt.Strategy("long_a", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[0],
+        progress_bar=False,
+    )
+    second = bt.Backtest(
+        bt.Strategy("long_b", [bt.algos.RunOnce(), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[1],
+        progress_bar=False,
+    )
+    res = bt.run(first, second)
+
+    # Omitting backtest consistently targets the first entry, matching get_transactions().
+    pd.testing.assert_frame_equal(res.get_weights(), first.weights)
+    pd.testing.assert_frame_equal(res.get_weights(filter=["long_a"]), first.weights[["long_a"]])
+    pd.testing.assert_frame_equal(res.get_security_weights(), first.security_weights)
+    assert list(res.get_security_weights().columns) == ["a"]
+    assert list(res.get_transactions().index.get_level_values("Security")) == ["a"]
+
+    # Explicit 0 targets the second entry whose stored name equals 0.
+    pd.testing.assert_frame_equal(res.get_weights(0), second.weights)
+    pd.testing.assert_frame_equal(res.get_weights(0, filter=["long_b"]), second.weights[["long_b"]])
+    pd.testing.assert_frame_equal(res.get_security_weights(0), second.security_weights)
+    assert list(res.get_security_weights(0).columns) == ["b"]
+    assert list(res.get_transactions(0).index.get_level_values("Security")) == ["b"]
+
+    first.stats.display_monthly_returns()
+    first_monthly = capsys.readouterr().out
+    second.stats.display_monthly_returns()
+    second_monthly = capsys.readouterr().out
+    assert first_monthly != second_monthly
+
+    res.display_monthly_returns()
+    assert capsys.readouterr().out == first_monthly
+    res.display_monthly_returns(0)
+    assert capsys.readouterr().out == second_monthly
+
+    try:
+        _, ((ax_w1, ax_sw1), (ax_w2, ax_sw2)) = plt.subplots(2, 2)
+        res.plot_weights(ax=ax_w1)
+        res.plot_security_weights(ax=ax_sw1)
+        assert [line.get_label() for line in ax_w1.get_lines()] == list(first.weights.columns)
+        assert [line.get_label() for line in ax_sw1.get_lines()] == ["a"]
+
+        res.plot_weights(0, ax=ax_w2)
+        res.plot_security_weights(0, ax=ax_sw2)
+        assert [line.get_label() for line in ax_w2.get_lines()] == list(second.weights.columns)
+        assert [line.get_label() for line in ax_sw2.get_lines()] == ["b"]
+
+        res.plot_histogram()
+        hist_default = plt.gca()
+        assert hist_default.get_title() == f"{first.name} Return Histogram"
+        default_centers = [p.get_x() + p.get_width() / 2 for p in hist_default.patches if p.get_height() > 0]
+        assert default_centers and all(center > 0 for center in default_centers)
+
+        res.plot_histogram(0)
+        hist_zero = plt.gca()
+        assert hist_zero.get_title() == f"{second.name} Return Histogram"
+        zero_centers = [p.get_x() + p.get_width() / 2 for p in hist_zero.patches if p.get_height() > 0]
+        assert zero_centers and all(center < 0 for center in zero_centers)
+    finally:
+        plt.close("all")
+
+    # Explicit None is not remapped to the default sentinel.
+    with pytest.raises(KeyError):
+        res.get_weights(None)
+    with pytest.raises(AttributeError):
+        res.display_monthly_returns(None)
+    with pytest.raises(AttributeError):
+        res.plot_histogram(None)
+
+    for method_name in (
+        "display_monthly_returns",
+        "get_weights",
+        "plot_weights",
+        "get_security_weights",
+        "plot_security_weights",
+        "plot_histogram",
+    ):
+        default = inspect.signature(getattr(bt.backtest.Result, method_name)).parameters["backtest"].default
+        assert default is not None
+        assert default != 0
+        assert "0x" not in repr(default)
+
+
+@pytest.mark.parametrize(
+    ("names", "query", "expected_index"),
+    [
+        pytest.param((20, 60), 20, 0, id="out-of-range-first-int"),
+        pytest.param((20, 60), 60, 1, id="out-of-range-second-int"),
+        pytest.param((20, 60), np.int64(20), 0, id="out-of-range-numpy-int"),
+        pytest.param((20, 60), 0, 0, id="positional-fallback-with-int-name"),
+        pytest.param((1, "other"), 1, 0, id="colliding-int"),
+        pytest.param((1, 0), 0, 1, id="swapped-zero-int"),
+    ],
+)
+def test_result_display_and_plot_helpers_resolve_integer_backtest_names(names, query, expected_index, capsys):
+    from matplotlib import pyplot as plt
+
+    plt.switch_backend("Agg")
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    data = pd.DataFrame(
+        {
+            "a": np.linspace(100.0, 120.0, len(dates)),
+            "b": np.linspace(100.0, 80.0, len(dates)),
+        },
+        index=dates,
+    )
+    first = bt.Backtest(
+        bt.Strategy("long_a", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[0],
+        progress_bar=False,
+    )
+    second = bt.Backtest(
+        bt.Strategy("long_b", [bt.algos.RunOnce(), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[1],
+        progress_bar=False,
+    )
+    res = bt.run(first, second)
+    expected_backtest = (first, second)[expected_index]
+    other_backtest = (second, first)[expected_index]
+    expected_security = ("a", "b")[expected_index]
+
+    res.display_monthly_returns(query)
+    actual_monthly = capsys.readouterr().out
+    expected_backtest.stats.display_monthly_returns()
+    expected_monthly = capsys.readouterr().out
+    other_backtest.stats.display_monthly_returns()
+    other_monthly = capsys.readouterr().out
+    assert actual_monthly == expected_monthly
+    assert actual_monthly != other_monthly
+
+    mdd = res.get_monthly_max_drawdown()
+    assert list(mdd.index) == list(names)
+    assert mdd.loc[first.name] == pytest.approx(first.stats.monthly_prices.calc_max_drawdown())
+    assert mdd.loc[second.name] == pytest.approx(second.stats.monthly_prices.calc_max_drawdown())
+    assert mdd.loc[first.name] == pytest.approx(0.0)
+    assert mdd.loc[second.name] < -0.05
+
+    try:
+        _, (ax_w, ax_sw) = plt.subplots(1, 2)
+        res.plot_weights(query, ax=ax_w)
+        res.plot_security_weights(query, ax=ax_sw)
+        assert [line.get_label() for line in ax_w.get_lines()] == list(expected_backtest.weights.columns)
+        assert [line.get_label() for line in ax_sw.get_lines()] == [expected_security]
+
+        res.plot_histogram(query)
+        hist_ax = plt.gca()
+        assert hist_ax.get_title() == f"{expected_backtest.name} Return Histogram"
+        nonzero_centers = [p.get_x() + p.get_width() / 2 for p in hist_ax.patches if p.get_height() > 0]
+        assert nonzero_centers
+        if expected_index == 0:
+            assert all(center > 0 for center in nonzero_centers)
+        else:
+            assert all(center < 0 for center in nonzero_centers)
+    finally:
+        plt.close("all")
+
+
+def test_result_statistics_helpers_respect_subclass_lookup(capsys):
+    class RedirectedResult(bt.backtest.Result):
+        def __getitem__(self, key):
+            if key == "first":
+                key = "second"
+            return super().__getitem__(key)
+
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    prices = pd.DataFrame({"a": np.linspace(100.0, 80.0, len(dates))}, index=dates)
+    first = bt.Backtest(bt.Strategy("first"), prices)
+    stack = [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]
+    second = bt.Backtest(bt.Strategy("second", stack), prices)
+    bt.run(first, second)
+    result = RedirectedResult(first, second)
+
+    result.display_monthly_returns("first")
+    redirected = capsys.readouterr().out
+    second.stats.display_monthly_returns()
+    assert redirected == capsys.readouterr().out
+    assert result.get_monthly_max_drawdown()["first"] < -0.05
+
+
+def test_result_subclasses_resolve_integer_backtest_names(capsys):
+    from matplotlib import pyplot as plt
+
+    plt.switch_backend("Agg")
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    data = pd.DataFrame(
+        {
+            "a": np.linspace(100.0, 120.0, len(dates)),
+            "b": np.linspace(100.0, 80.0, len(dates)),
+        },
+        index=dates,
+    )
+
+    # RandomBenchmarkResult: base named 1 must not resolve to control random_0 at position 1.
+    base = bt.Backtest(
+        bt.Strategy("base", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]),
+        data,
+        name=1,
+        progress_bar=False,
+    )
+    random_res = bt.backtest.benchmark_random(base, bt.Strategy("cash"), nsim=2)
+    pd.testing.assert_frame_equal(random_res.get_security_weights(), base.security_weights)
+    pd.testing.assert_frame_equal(random_res.get_security_weights(1), base.security_weights)
+    assert list(random_res.get_security_weights(1).columns) == ["a"]
+    random_res.display_monthly_returns(1)
+    actual_random_monthly = capsys.readouterr().out
+    base.stats.display_monthly_returns()
+    expected_random_monthly = capsys.readouterr().out
+    assert actual_random_monthly == expected_random_monthly
+    assert random_res.get_monthly_max_drawdown().loc[1] == pytest.approx(base.stats.monthly_prices.calc_max_drawdown())
+
+    # RenormalizedFixedIncomeResult: integer backtest names resolve by name.
+    fi_data = pd.DataFrame(
+        {
+            "a": np.linspace(1.0, 1.08, len(dates)),
+            "b": np.linspace(1.0, 0.94, len(dates)),
+        },
+        index=dates,
+    )
+    fi_first = bt.Backtest(
+        bt.FixedIncomeStrategy(
+            "fi_a",
+            [bt.algos.RunOnce(), bt.algos.SetNotional("notional"), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()],
+            children=[bt.FixedIncomeSecurity("a")],
+        ),
+        fi_data,
+        name=20,
+        initial_capital=0.0,
+        additional_data={"notional": pd.Series(1000.0, index=dates)},
+        progress_bar=False,
+    )
+    fi_second = bt.Backtest(
+        bt.FixedIncomeStrategy(
+            "fi_b",
+            [bt.algos.RunOnce(), bt.algos.SetNotional("notional"), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()],
+            children=[bt.FixedIncomeSecurity("b")],
+        ),
+        fi_data,
+        name=60,
+        initial_capital=0.0,
+        additional_data={"notional": pd.Series(1000.0, index=dates)},
+        progress_bar=False,
+    )
+    bt.run(fi_first, fi_second)
+    renorm_res = bt.backtest.RenormalizedFixedIncomeResult({20: 1000.0, 60: 1000.0}, fi_first, fi_second)
+    pd.testing.assert_frame_equal(renorm_res.get_security_weights(), fi_first.security_weights)
+    pd.testing.assert_frame_equal(renorm_res.get_security_weights(20), fi_first.security_weights)
+    pd.testing.assert_frame_equal(renorm_res.get_security_weights(60), fi_second.security_weights)
+    renorm_res.display_monthly_returns(20)
+    renorm_20_monthly = capsys.readouterr().out
+    renorm_res.display_monthly_returns(60)
+    renorm_60_monthly = capsys.readouterr().out
+    assert renorm_20_monthly != renorm_60_monthly
+    assert renorm_res.get_monthly_max_drawdown().loc[20] == pytest.approx(0.0)
+    assert renorm_res.get_monthly_max_drawdown().loc[60] < 0.0
+    try:
+        renorm_res.plot_histogram(60)
+        assert plt.gca().get_title() == "60 Return Histogram"
+    finally:
+        plt.close("all")
+
+
+def test_result_default_sentinel_identity_integer_backtest():
+    import copy
+    import inspect
+    import pickle
+
+    default = inspect.signature(bt.backtest.Result.get_security_weights).parameters["backtest"].default
+    assert default is bt.backtest._DEFAULT_BACKTEST
+    assert type(default)() is default
+    assert copy.copy(default) is default
+    assert copy.deepcopy(default) is default
+    assert pickle.HIGHEST_PROTOCOL >= 5
+    for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+        assert pickle.loads(pickle.dumps(default, protocol=protocol)) is default
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        pytest.param((1, "other"), id="int-first"),
+        pytest.param(("first", 0), id="int-zero-second"),
+    ],
+)
+def test_result_default_sentinel_roundtrip_forwarding_integer_backtest(names, capsys):
+    import copy
+    import inspect
+    import pickle
+    from matplotlib import pyplot as plt
+
+    plt.switch_backend("Agg")
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    data = pd.DataFrame(
+        {
+            "a": np.linspace(100.0, 120.0, len(dates)),
+            "b": np.linspace(100.0, 80.0, len(dates)),
+        },
+        index=dates,
+    )
+    first = bt.Backtest(
+        bt.Strategy("long_a", [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[0],
+        progress_bar=False,
+    )
+    second = bt.Backtest(
+        bt.Strategy("long_b", [bt.algos.RunOnce(), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()]),
+        data,
+        name=names[1],
+        progress_bar=False,
+    )
+    res = bt.run(first, second)
+
+    first.stats.display_monthly_returns()
+    first_monthly = capsys.readouterr().out
+    second.stats.display_monthly_returns()
+    second_monthly = capsys.readouterr().out
+    assert first_monthly != second_monthly
+
+    protocols = tuple(range(pickle.HIGHEST_PROTOCOL + 1))
+
+    def _roundtrip_calls(fn):
+        sig = inspect.signature(fn)
+        default = sig.parameters["backtest"].default
+        bound = sig.bind()
+        bound.apply_defaults()
+
+        # Direct sentinel copy/deepcopy/pickle values (positional and keyword)
+        yield (copy.copy(default),), {}
+        yield (copy.deepcopy(default),), {}
+        yield (), {"backtest": copy.copy(default)}
+        yield (), {"backtest": copy.deepcopy(default)}
+        for proto in protocols:
+            rt_default = pickle.loads(pickle.dumps(default, protocol=proto))
+            yield (rt_default,), {}
+            yield (), {"backtest": rt_default}
+
+        # BoundArguments copy/deepcopy/pickle forwarding
+        for rt_bound in (
+            copy.copy(bound),
+            copy.deepcopy(bound),
+            *(pickle.loads(pickle.dumps(bound, protocol=proto)) for proto in protocols),
+        ):
+            yield rt_bound.args, rt_bound.kwargs
+
+        # Signature copy/deepcopy/pickle then bind + apply_defaults
+        for rt_sig in (
+            copy.copy(sig),
+            copy.deepcopy(sig),
+            *(pickle.loads(pickle.dumps(sig, protocol=proto)) for proto in protocols),
+        ):
+            rt_bound = rt_sig.bind()
+            rt_bound.apply_defaults()
+            yield rt_bound.args, rt_bound.kwargs
+
+    for args, kwargs in _roundtrip_calls(res.get_weights):
+        pd.testing.assert_frame_equal(res.get_weights(*args, **kwargs), first.weights)
+
+    for args, kwargs in _roundtrip_calls(res.get_security_weights):
+        sec_weights = res.get_security_weights(*args, **kwargs)
+        pd.testing.assert_frame_equal(sec_weights, first.security_weights)
+        assert list(sec_weights.columns) == ["a"]
+
+    for args, kwargs in _roundtrip_calls(res.display_monthly_returns):
+        res.display_monthly_returns(*args, **kwargs)
+        assert capsys.readouterr().out == first_monthly
+
+    try:
+        _, (ax_w, ax_sw) = plt.subplots(1, 2)
+        for args, kwargs in _roundtrip_calls(res.plot_weights):
+            ax_w.clear()
+            res.plot_weights(*args, **{**kwargs, "ax": ax_w})
+            assert [line.get_label() for line in ax_w.get_lines()] == list(first.weights.columns)
+
+        for args, kwargs in _roundtrip_calls(res.plot_security_weights):
+            ax_sw.clear()
+            res.plot_security_weights(*args, **{**kwargs, "ax": ax_sw})
+            assert [line.get_label() for line in ax_sw.get_lines()] == ["a"]
+
+        for args, kwargs in _roundtrip_calls(res.plot_histogram):
+            res.plot_histogram(*args, **kwargs)
+            hist_ax = plt.gca()
+            assert hist_ax.get_title() == f"{first.name} Return Histogram"
+            centers = [p.get_x() + p.get_width() / 2 for p in hist_ax.patches if p.get_height() > 0]
+            assert centers and all(center > 0 for center in centers)
+            plt.close(hist_ax.figure)
+    finally:
+        plt.close("all")

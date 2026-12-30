@@ -15,6 +15,31 @@ from tqdm import tqdm
 import bt
 
 
+class _DefaultBacktest:
+    __slots__ = ()
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __reduce__(self):
+        return "_DEFAULT_BACKTEST"
+
+    def __repr__(self):
+        return "<first backtest>"
+
+
+_DEFAULT_BACKTEST = _DefaultBacktest()
+
+
 def _raise_if_incomplete(backtest):
     if getattr(backtest, "_run_incomplete", False) is True:
         raise RuntimeError(f"Backtest {backtest.name!r} is incomplete. Create a new Backtest to run it again.")
@@ -758,6 +783,11 @@ class Result(ffn.GroupStats):
         :class:`Backtest`, rather than their full strategy price histories.
         GroupStats handles alignment when comparing backtests.
 
+        Helper methods that take a ``backtest`` argument default to the first
+        backtest when omitted. When an integer is passed explicitly, an integer
+        matching a stored backtest name is treated as a name, and other
+        integers use positional lookup.
+
     Args:
         * backtests (list): List of backtests
 
@@ -775,13 +805,22 @@ class Result(ffn.GroupStats):
         self.backtest_list = backtests
         self.backtests = {x.name: x for x in backtests}
 
-    def display_monthly_returns(self, backtest=0):
+    def __getitem__(self, key):
+        if isinstance(key, numbers.Integral):
+            if key not in self:
+                key = self._names[key]
+            # Older ffn versions would treat a resolved integer name as an index again.
+            return dict.__getitem__(self, key)
+        return super().__getitem__(key)
+
+    def display_monthly_returns(self, backtest=_DEFAULT_BACKTEST):
         """
         Display monthly returns for a specific backtest.
 
         Args:
-            * backtest (str, int): Backtest. Can be either a index (int) or the
-                name (str)
+            * backtest (str, int): Backtest name or positional index (int).
+                Stored names take precedence over positional indices; defaults
+                to the first backtest.
 
         """
         key = self._get_backtest(backtest)
@@ -797,11 +836,12 @@ class Result(ffn.GroupStats):
             name="monthly_max_drawdown",
         )
 
-    def get_weights(self, backtest=0, filter=None):
+    def get_weights(self, backtest=_DEFAULT_BACKTEST, filter=None):
         """
 
-        :param backtest: (str, int) Backtest can be either a index (int) or the
-                name (str)
+        :param backtest: (str, int) Backtest name or positional index (int).
+                Stored names take precedence over positional indices; defaults
+                to the first backtest.
         :param filter: (list, str) filter columns for specific columns. Filter
                 is simply passed as is to DataFrame[filter], so use something
                 that makes sense with a DataFrame.
@@ -817,13 +857,14 @@ class Result(ffn.GroupStats):
 
         return data
 
-    def plot_weights(self, backtest=0, filter=None, figsize=(15, 5), **kwds):
+    def plot_weights(self, backtest=_DEFAULT_BACKTEST, filter=None, figsize=(15, 5), **kwds):
         """
         Plots the weights of a given backtest over time.
 
         Args:
-            * backtest (str, int): Backtest can be either a index (int) or the
-              name (str)
+            * backtest (str, int): Backtest name or positional index (int).
+              Stored names take precedence over positional indices; defaults to
+              the first backtest.
             * filter (list, str): filter columns for specific columns. Filter
               is simply passed as is to DataFrame[filter], so use something
               that makes sense with a DataFrame.
@@ -835,11 +876,12 @@ class Result(ffn.GroupStats):
 
         data.plot(figsize=figsize, **kwds)
 
-    def get_security_weights(self, backtest=0, filter=None):
+    def get_security_weights(self, backtest=_DEFAULT_BACKTEST, filter=None):
         """
 
-        :param backtest: (str, int) Backtest can be either a index (int) or the
-                name (str)
+        :param backtest: (str, int) Backtest name or positional index (int).
+                Stored names take precedence over positional indices; defaults
+                to the first backtest.
         :param filter: (list, str) filter columns for specific columns. Filter
                 is simply passed as is to DataFrame[filter], so use something
                 that makes sense with a DataFrame.
@@ -855,13 +897,14 @@ class Result(ffn.GroupStats):
 
         return data
 
-    def plot_security_weights(self, backtest=0, filter=None, figsize=(15, 5), **kwds):
+    def plot_security_weights(self, backtest=_DEFAULT_BACKTEST, filter=None, figsize=(15, 5), **kwds):
         """
         Plots the security weights of a given backtest over time.
 
         Args:
-            * backtest (str, int): Backtest. Can be either a index (int) or the
-                name (str)
+            * backtest (str, int): Backtest name or positional index (int).
+                Stored names take precedence over positional indices; defaults
+                to the first backtest.
             * filter (list, str): filter columns for specific columns. Filter
                 is simply passed as is to DataFrame[filter], so use something
                 that makes sense with a DataFrame.
@@ -873,13 +916,14 @@ class Result(ffn.GroupStats):
 
         data.plot(figsize=figsize, **kwds)
 
-    def plot_histogram(self, backtest=0, **kwds):
+    def plot_histogram(self, backtest=_DEFAULT_BACKTEST, **kwds):
         """
         Plots the return histogram of a given backtest over time.
 
         Args:
-            * backtest (str, int): Backtest. Can be either a index (int) or the
-                name (str)
+            * backtest (str, int): Backtest name or positional index (int).
+                Stored names take precedence over positional indices; defaults
+                to the first backtest.
             * kwds (dict): Keywords passed to plot_histogram
 
         """
@@ -887,8 +931,11 @@ class Result(ffn.GroupStats):
         self[key].plot_histogram(**kwds)
 
     def _get_backtest(self, backtest):
-        # based on input order
-        if isinstance(backtest, numbers.Integral):
+        if backtest is _DEFAULT_BACKTEST:
+            return self.backtest_list[0].name
+
+        # An integer matching a stored name wins over positional lookup.
+        if isinstance(backtest, numbers.Integral) and backtest not in self.backtests:
             return self.backtest_list[backtest].name
 
         # default case assume ok
