@@ -734,6 +734,21 @@ def test_dividend_uses_shares_after_same_date_split(separate_split):
     assert backtest.strategy.value == pytest.approx(1000)
 
 
+def test_dividend_uses_overnight_shares_after_call_time_split():
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 49.0, 49.0]}, index=dates)
+    dividends = pd.DataFrame({"a": [1.0]}, index=dates[1:2])
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:2])
+    split = bt.algos.CorporateActions(pd.DataFrame(), splits)
+    dividend = bt.algos.CorporateActions(dividends, pd.DataFrame())
+    strategy = bt.Strategy("s", [bt.algos.Or([split]), dividend, bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000, progress_bar=False)
+    backtest.run()
+
+    assert backtest.positions.loc[dates, "a"].tolist() == [10, 20, 20]
+    assert backtest.strategy.value == pytest.approx(1000)
+
+
 class _StackWithoutInit(bt.AlgoStack):
     def __init__(self, *algos):
         self.algos = algos

@@ -2389,10 +2389,6 @@ class CorporateActions(Algo):
             if snapshot is not None and snapshot[0] != target.now:
                 del target._dividend_positions
                 snapshot = None
-            if snapshot is not None:
-                # A later CorporateActions hook can also split these shares before trading.
-                for c in ratios:
-                    snapshot[1][c] = target.children[c]._position
             if _table_date(self.dividends, target.now) is not None:
                 if snapshot is None:
                     held = {c: child._position for c, child in target.children.items() if child._issec}
@@ -2473,10 +2469,17 @@ class CorporateActions(Algo):
         else:
             record[1] = target.now
             del record[2:]  # the positions of an earlier dividend date
+        snapshot = getattr(target, "_dividend_positions", None) if ratios else None
+        held = snapshot[1] if snapshot is not None and snapshot[0] == target.now else {}
         for c, spl in ratios.items():
             child = target.children[c]
             position = child._position
-            child._position = _multiply_corporate_action(position, spl, multiply=operator.imul)
+            split_position = _multiply_corporate_action(position, spl, multiply=operator.imul)
+            if c in held:
+                # A call-time split can happen after a trade. Split only the
+                # overnight shares for the dividend, independently of that trade.
+                held[c] = _multiply_corporate_action(held[c], spl, multiply=operator.imul)
+            child._position = split_position
             # A split is not a trade. Record its change so transaction reports can leave it out.
             split_quantities = getattr(child, "_split_quantities", None)
             if split_quantities is None:
