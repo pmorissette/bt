@@ -658,8 +658,9 @@ def test_corporate_actions_validates_a_purchase_after_the_date_hook(ratio):
         assert backtest.strategy.capital == 0
     else:
         backtest.run()
-        assert backtest.strategy.capital == 50
-        assert backtest.strategy.value == 1050
+        # The shares were bought on the ex date, so they do not receive its dividend.
+        assert backtest.strategy.capital == 0
+        assert backtest.strategy.value == 1000
     # The purchase was executed at the post-split price before the action ran.
     assert backtest.strategy["a"].position == 100
 
@@ -684,6 +685,68 @@ def test_corporate_actions_applies_each_split_once():
     # The dividend is paid once, on the post-split positions.
     assert s.values.iloc[-1] == pytest.approx(1_020_000.0)
     assert s["child"].prices.iloc[-1] == pytest.approx(102.0)
+
+
+@pytest.mark.parametrize("weights", [(0.1, 0.9), (0.9, 0.1), (0.5, 0.0), (0.0, 0.5), (-0.1, -0.5)])
+@pytest.mark.parametrize("structure", ["nested", "actions_first", "actions_last"])
+def test_dividend_is_paid_on_shares_held_before_the_ex_date(structure, weights):
+    # The price falls by the dividend on the ex date. That leaves the value of the portfolio
+    # unchanged, however many shares it buys or sells that day.
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 100.0, 99.0]}, index=dates)
+    targets = pd.DataFrame({"a": weights}, index=dates[[0, 2]])
+    actions = bt.algos.CorporateActions(pd.DataFrame({"a": [1.0]}, index=dates[2:]), pd.DataFrame())
+    trades = [bt.algos.WeighTarget(targets), bt.algos.Rebalance()]
+    if structure == "nested":
+        # The parent trades the shares of its child before the child's Algos run.
+        child = bt.Strategy("a", [actions, bt.algos.RunOnce(), bt.algos.WeighSpecified(b=1.0), bt.algos.Rebalance()], ["b"])
+        actions.dividends.columns = prices.columns = ["b"]
+        strategy = bt.Strategy("parent", trades, [child])
+    else:
+        # Or keeps the stack running on the date without targets.
+        trade = bt.algos.Or([bt.AlgoStack(*trades), bt.algos.RunAfterDate("2000-01-01")])
+        strategy = bt.Strategy("flat", [actions, trade] if structure == "actions_first" else [trade, actions])
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000, integer_positions=False, progress_bar=False)
+    backtest.run()
+
+    assert backtest.strategy.values.iloc[-1] == pytest.approx(100_000.0)
+
+
+@pytest.mark.parametrize("separate_split", [False, True])
+def test_dividend_uses_shares_after_same_date_split(separate_split):
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 49.0, 49.0]}, index=dates)
+    dividends = pd.DataFrame({"a": [1.0]}, index=dates[1:2])
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:2])
+    if separate_split:
+        actions = [bt.algos.CorporateActions(dividends, pd.DataFrame()), bt.AlgoStack(bt.algos.CorporateActions(pd.DataFrame(), splits))]
+    else:
+        actions = [bt.algos.CorporateActions(dividends, splits)]
+    weights = pd.DataFrame({"a": [1.0, 0.0]}, index=dates[:2])
+    trade = bt.AlgoStack(bt.algos.WeighTarget(weights), bt.algos.Rebalance())
+    strategy = bt.Strategy("s", [bt.algos.Or([trade, bt.algos.RunAfterDate("2000-01-01")]), *actions])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000, progress_bar=False)
+    backtest.run()
+
+    # The first day's ten shares split into twenty and earn $1 each, even
+    # though the strategy has sold them by the time the dividend is credited.
+    assert backtest.positions.loc[dates, "a"].tolist() == [10, 0, 0]
+    assert backtest.strategy.value == pytest.approx(1000)
+
+
+def test_dividend_uses_overnight_shares_after_call_time_split():
+    dates = pd.date_range("2024-06-03", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 49.0, 49.0]}, index=dates)
+    dividends = pd.DataFrame({"a": [1.0]}, index=dates[1:2])
+    splits = pd.DataFrame({"a": [2.0]}, index=dates[1:2])
+    split = bt.algos.CorporateActions(pd.DataFrame(), splits)
+    dividend = bt.algos.CorporateActions(dividends, pd.DataFrame())
+    strategy = bt.Strategy("s", [bt.algos.Or([split]), dividend, bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()])
+    backtest = bt.Backtest(strategy, prices, initial_capital=1000, progress_bar=False)
+    backtest.run()
+
+    assert backtest.positions.loc[dates, "a"].tolist() == [10, 20, 20]
+    assert backtest.strategy.value == pytest.approx(1000)
 
 
 class _StackWithoutInit(bt.AlgoStack):
