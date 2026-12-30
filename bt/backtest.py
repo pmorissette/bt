@@ -738,6 +738,10 @@ class Backtest:
             trades = s.outlays
             nav = s.values
 
+        if trades.empty:
+            # With no securities, use the portfolio dates so buys and sells sum to zero.
+            trades = trades.reindex(nav.index)
+
         bought = trades[trades >= 0].fillna(value=0).sum(axis=1)
         sold = trades[trades < 0].fillna(value=0).sum(axis=1).abs()
         min_trade = pd.DataFrame({"bought": bought, "sold": sold}).min(axis=1)
