@@ -2657,6 +2657,19 @@ def test_weigh_by_stat_rejects_infinite_stats(by_rank):
     assert _weigh_by_stat({"a": 0.1, "b": np.inf}, ["a"], by_rank=by_rank) == {"a": 1.0}
 
 
+@pytest.mark.parametrize("by_rank", [False, True])
+@pytest.mark.parametrize("invalid", ["2", "NaN", "inf", 2 + 1j])
+def test_weigh_by_stat_rejects_non_real_stat_rows(by_rank, invalid):
+    date = pd.Timestamp("2024-01-01")
+    prices = pd.DataFrame({"a": [100.0], "b": [100.0]}, index=[date])
+    stats = pd.DataFrame([[10, invalid]], columns=prices.columns, index=prices.index, dtype=object)
+    stack = [algos.SelectAll(), algos.SetStat(stats), algos.WeighByStat(by_rank=by_rank), algos.Rebalance()]
+    backtest = bt.Backtest(bt.Strategy("s", stack), prices)
+
+    with pytest.raises(TypeError, match="stat must be a real number for 'b'"):
+        backtest.run()
+
+
 @pytest.mark.parametrize("close_if_none", [False, True])
 def test_weigh_by_stat_allocates_to_child_strategies_by_performance(close_if_none):
     dates = pd.date_range("2024-01-01", periods=5)

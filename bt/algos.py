@@ -10,6 +10,7 @@ import random
 import re
 from collections.abc import Iterator
 from datetime import datetime
+from decimal import Decimal
 from fractions import Fraction
 
 import numpy as np
@@ -1333,7 +1334,7 @@ class WeighByStat(Algo):
     always sets empty weights, as in WeighEqually.
 
     To shift capital each month to the child strategies that did better over the
-    last three::
+    last three months::
 
         bt.Strategy(
             "adaptive",
@@ -1359,11 +1360,12 @@ class WeighByStat(Algo):
         * selected
         * stat
 
-    Selected items with a missing stat get no weight, and stats of items that
-    are not selected are ignored.
+    Stats must be real numbers. Selected items with a missing stat get no
+    weight, and stats of items that are not selected are ignored.
 
     Raises:
-        * ValueError: If a selected item has an infinite stat or more than one.
+        * TypeError: If a selected item has a non-real stat.
+        * ValueError: If a selected item has an infinite stat or more than one stat.
 
     """
 
@@ -1384,7 +1386,11 @@ class WeighByStat(Algo):
             raise ValueError(f"stat has more than one value for {list(stat.index[stat.index.duplicated()].unique())}")
         stat = stat.dropna()
         # Python numbers compare exactly, where float64 would merge large integers.
-        values = [value.item() if isinstance(value, np.generic) else value for value in stat.to_numpy(dtype=object)]
+        values = []
+        for name, value in stat.items():
+            if not isinstance(value, (numbers.Real, Decimal, np.bool_)) or isinstance(value, np.timedelta64):
+                raise TypeError(f"stat must be a real number for {name!r}")
+            values.append(value.item() if isinstance(value, np.generic) else value)
         infinite = [name for name, value in zip(stat.index, values) if value in (math.inf, -math.inf)]
         if infinite:
             raise ValueError(f"stat is infinite for {infinite} as of {target.now}")
@@ -1393,7 +1399,10 @@ class WeighByStat(Algo):
             _, position, counts = np.unique(np.array(values, dtype=object), return_inverse=True, return_counts=True)
             scores = (np.cumsum(counts) - (counts - 1) / 2)[position]
         else:
-            scores = np.maximum(np.array(values, dtype=float), 0.0)
+            scores = np.array(values, dtype=float)
+            if not np.isfinite(scores).all():
+                raise ValueError("Proportional stats must be finite in double precision")
+            scores = np.maximum(scores, 0.0)
             # Scaling by the largest first keeps the sum of extreme stats finite.
             if scores.any():
                 scores = scores / scores.max()
