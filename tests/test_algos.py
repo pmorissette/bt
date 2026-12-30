@@ -3225,10 +3225,24 @@ def test_weigh_randomly():
         assert weights[c] >= 0.3
 
 
-@pytest.mark.parametrize("bounds", [(0.6, 1.0), (0.0, 0.4), (0.8, 0.2)])
-def test_weigh_randomly_rejects_infeasible_bounds_without_changing_weights(bounds):
+def test_weigh_randomly_counts_distinct_tickers():
+    dates = pd.date_range("2024-01-01", periods=2)
     strategy = bt.Strategy("s")
-    strategy.temp["selected"] = ["c1", "c2"]
+    strategy.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    strategy.update(dates[0])
+
+    assert algos.SelectThese(["b", "a", "b"])(strategy)
+    # Two tickers must each get the upper bound to reach the requested total.
+    assert algos.WeighRandomly((0.25, 0.375), weight_sum=0.75)(strategy)
+    assert list(strategy.temp["weights"].items()) == [("b", 0.375), ("a", 0.375)]
+    assert strategy.temp["selected"] == ["b", "a", "b"]
+
+
+@pytest.mark.parametrize("bounds", [(0.6, 1.0), (0.0, 0.4), (0.8, 0.2)])
+@pytest.mark.parametrize("selected", [["c1", "c2"], ["c1", "c2", "c1"]])
+def test_weigh_randomly_rejects_infeasible_bounds_without_changing_weights(bounds, selected):
+    strategy = bt.Strategy("s")
+    strategy.temp["selected"] = selected
     original_weights = {"c1": 0.5, "c2": 0.5}
     strategy.temp["weights"] = original_weights
 

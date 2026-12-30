@@ -1708,7 +1708,7 @@ class WeighRandomly(Algo):
     """
     Sets temp['weights'] based on a random weight vector.
 
-    Sets random target weights for each security in 'selected'.
+    Sets random target weights for each distinct security in 'selected'.
     This is useful for benchmarking against a strategy where we believe
     the weighing algorithm is adding value.
 
@@ -1742,7 +1742,7 @@ class WeighRandomly(Algo):
         self.weight_sum = weight_sum
 
     def __call__(self, target):
-        sel = target.temp["selected"]
+        sel = dict.fromkeys(target.temp["selected"])
         n = len(sel)
 
         # No selection is a valid target state, independent of the requested sum.
