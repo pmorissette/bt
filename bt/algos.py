@@ -923,7 +923,7 @@ class SelectRandomly(AlgoStack):
     Sets temp['selected'] based on a random subset of
     the items currently in temp['selected'].
 
-    Selects n random elements from the list stored in temp['selected'].
+    Selects n distinct tickers from the list stored in temp['selected'].
     This is useful for benchmarking against a strategy where we believe
     the selection algorithm is adding value.
 
@@ -967,8 +967,9 @@ class SelectRandomly(AlgoStack):
             sel = _select_by_price(prices, sel, self.include_no_data, self.include_negative)
 
         if self.n is not None:
+            sel = list(dict.fromkeys(sel))
             n = min(len(sel), self.n)
-            sel = random.sample(list(sel), int(n))
+            sel = random.sample(sel, int(n))
 
         target.temp["selected"] = sel
         return True

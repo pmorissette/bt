@@ -1590,6 +1590,17 @@ def test_select_randomly_n_none():
     assert "c2" in selected
 
 
+def test_select_randomly_samples_distinct_tickers():
+    s = bt.Strategy("s")
+    dates = pd.date_range("2010-01-01", periods=2)
+    s.setup(pd.DataFrame(100.0, index=dates, columns=["a", "b"]))
+    s.update(dates[0])
+
+    assert algos.SelectThese(["a", "a", "b"])(s)
+    assert algos.SelectRandomly(n=3)(s)
+    assert sorted(s.temp["selected"]) == ["a", "b"]
+
+
 def test_select_randomly():
 
     s = bt.Strategy("s")
