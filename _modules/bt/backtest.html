@@ -459,6 +459,31 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">bt</span>
 
 
+<span class="k">class</span><span class="w"> </span><span class="nc">_DefaultBacktest</span><span class="p">:</span>
+    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+    <span class="n">_instance</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__new__</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_instance</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">cls</span><span class="o">.</span><span class="n">_instance</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_instance</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__copy__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__deepcopy__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">memo</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__reduce__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">"_DEFAULT_BACKTEST"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">"&lt;first backtest&gt;"</span>
+
+
+<span class="n">_DEFAULT_BACKTEST</span> <span class="o">=</span> <span class="n">_DefaultBacktest</span><span class="p">()</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_raise_if_incomplete</span><span class="p">(</span><span class="n">backtest</span><span class="p">):</span>
     <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="s2">"_run_incomplete"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">True</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Backtest </span><span class="si">{</span><span class="n">backtest</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> is incomplete. Create a new Backtest to run it again."</span><span class="p">)</span>
@@ -1193,6 +1218,10 @@ window.runMermaid = runMermaid;</script>
             <span class="n">trades</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">outlays</span>
             <span class="n">nav</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">values</span>
 
+        <span class="k">if</span> <span class="n">trades</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+            <span class="c1"># With no securities, use the portfolio dates so buys and sells sum to zero.</span>
+            <span class="n">trades</span> <span class="o">=</span> <span class="n">trades</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">nav</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+
         <span class="n">bought</span> <span class="o">=</span> <span class="n">trades</span><span class="p">[</span><span class="n">trades</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
         <span class="n">sold</span> <span class="o">=</span> <span class="n">trades</span><span class="p">[</span><span class="n">trades</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">abs</span><span class="p">()</span>
         <span class="n">min_trade</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"bought"</span><span class="p">:</span> <span class="n">bought</span><span class="p">,</span> <span class="s2">"sold"</span><span class="p">:</span> <span class="n">sold</span><span class="p">})</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
@@ -1212,6 +1241,11 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        :class:`Backtest`, rather than their full strategy price histories.</span>
 <span class="sd">        GroupStats handles alignment when comparing backtests.</span>
 
+<span class="sd">        Helper methods that take a ``backtest`` argument default to the first</span>
+<span class="sd">        backtest when omitted. When an integer is passed explicitly, an integer</span>
+<span class="sd">        matching a stored backtest name is treated as a name, and other</span>
+<span class="sd">        integers use positional lookup.</span>
+
 <span class="sd">    Args:</span>
 <span class="sd">        * backtests (list): List of backtests</span>
 
@@ -1229,15 +1263,24 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">backtest_list</span> <span class="o">=</span> <span class="n">backtests</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">backtests</span> <span class="o">=</span> <span class="p">{</span><span class="n">x</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">backtests</span><span class="p">}</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Integral</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
+                <span class="n">key</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_names</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+            <span class="c1"># Older ffn versions would treat a resolved integer name as an index again.</span>
+            <span class="k">return</span> <span class="nb">dict</span><span class="o">.</span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__getitem__</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+
 <div class="viewcode-block" id="Result.display_monthly_returns">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.display_monthly_returns">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">display_monthly_returns</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">display_monthly_returns</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Display monthly returns for a specific backtest.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            * backtest (str, int): Backtest. Can be either a index (int) or the</span>
-<span class="sd">                name (str)</span>
+<span class="sd">            * backtest (str, int): Backtest name or positional index (int).</span>
+<span class="sd">                Stored names take precedence over positional indices; defaults</span>
+<span class="sd">                to the first backtest.</span>
 
 <span class="sd">        """</span>
         <span class="n">key</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_backtest</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
@@ -1259,11 +1302,12 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Result.get_weights">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.get_weights">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 
-<span class="sd">        :param backtest: (str, int) Backtest can be either a index (int) or the</span>
-<span class="sd">                name (str)</span>
+<span class="sd">        :param backtest: (str, int) Backtest name or positional index (int).</span>
+<span class="sd">                Stored names take precedence over positional indices; defaults</span>
+<span class="sd">                to the first backtest.</span>
 <span class="sd">        :param filter: (list, str) filter columns for specific columns. Filter</span>
 <span class="sd">                is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">                that makes sense with a DataFrame.</span>
@@ -1282,13 +1326,14 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Result.plot_weights">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.plot_weights">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">plot_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">plot_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Plots the weights of a given backtest over time.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            * backtest (str, int): Backtest can be either a index (int) or the</span>
-<span class="sd">              name (str)</span>
+<span class="sd">            * backtest (str, int): Backtest name or positional index (int).</span>
+<span class="sd">              Stored names take precedence over positional indices; defaults to</span>
+<span class="sd">              the first backtest.</span>
 <span class="sd">            * filter (list, str): filter columns for specific columns. Filter</span>
 <span class="sd">              is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">              that makes sense with a DataFrame.</span>
@@ -1303,11 +1348,12 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Result.get_security_weights">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.get_security_weights">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_security_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_security_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 
-<span class="sd">        :param backtest: (str, int) Backtest can be either a index (int) or the</span>
-<span class="sd">                name (str)</span>
+<span class="sd">        :param backtest: (str, int) Backtest name or positional index (int).</span>
+<span class="sd">                Stored names take precedence over positional indices; defaults</span>
+<span class="sd">                to the first backtest.</span>
 <span class="sd">        :param filter: (list, str) filter columns for specific columns. Filter</span>
 <span class="sd">                is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">                that makes sense with a DataFrame.</span>
@@ -1326,13 +1372,14 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Result.plot_security_weights">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.plot_security_weights">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">plot_security_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">plot_security_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Plots the security weights of a given backtest over time.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            * backtest (str, int): Backtest. Can be either a index (int) or the</span>
-<span class="sd">                name (str)</span>
+<span class="sd">            * backtest (str, int): Backtest name or positional index (int).</span>
+<span class="sd">                Stored names take precedence over positional indices; defaults</span>
+<span class="sd">                to the first backtest.</span>
 <span class="sd">            * filter (list, str): filter columns for specific columns. Filter</span>
 <span class="sd">                is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">                that makes sense with a DataFrame.</span>
@@ -1347,13 +1394,14 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Result.plot_histogram">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.backtest.Result.plot_histogram">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">plot_histogram</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">plot_histogram</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="o">=</span><span class="n">_DEFAULT_BACKTEST</span><span class="p">,</span> <span class="o">**</span><span class="n">kwds</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Plots the return histogram of a given backtest over time.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            * backtest (str, int): Backtest. Can be either a index (int) or the</span>
-<span class="sd">                name (str)</span>
+<span class="sd">            * backtest (str, int): Backtest name or positional index (int).</span>
+<span class="sd">                Stored names take precedence over positional indices; defaults</span>
+<span class="sd">                to the first backtest.</span>
 <span class="sd">            * kwds (dict): Keywords passed to plot_histogram</span>
 
 <span class="sd">        """</span>
@@ -1362,8 +1410,11 @@ window.runMermaid = runMermaid;</script>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_backtest</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">backtest</span><span class="p">):</span>
-        <span class="c1"># based on input order</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Integral</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">backtest</span> <span class="ow">is</span> <span class="n">_DEFAULT_BACKTEST</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backtest_list</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">name</span>
+
+        <span class="c1"># An integer matching a stored name wins over positional lookup.</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">backtest</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Integral</span><span class="p">)</span> <span class="ow">and</span> <span class="n">backtest</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">backtests</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backtest_list</span><span class="p">[</span><span class="n">backtest</span><span class="p">]</span><span class="o">.</span><span class="n">name</span>
 
         <span class="c1"># default case assume ok</span>

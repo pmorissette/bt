@@ -1153,7 +1153,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Sets temp['selected'] with a set list of tickers.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        * ticker (list): List of tickers to select.</span>
+<span class="sd">        * tickers (list): List of tickers to select.</span>
 <span class="sd">        * include_no_data (bool): Include securities that do not have data?</span>
 <span class="sd">        * include_negative (bool): Include securities that have negative</span>
 <span class="sd">          or zero prices?</span>
@@ -1309,7 +1309,8 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># Whole-number floats like 2.0 cannot slice a Series.</span>
             <span class="n">keep_n</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n</span><span class="p">)</span>
 
-        <span class="n">sel</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">stat</span><span class="p">[:</span><span class="n">keep_n</span><span class="p">]</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+        <span class="c1"># Slicing the Series can treat keep_n as a label on a float index.</span>
+        <span class="n">sel</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">index</span><span class="p">[:</span><span class="n">keep_n</span><span class="p">])</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">all_or_none</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">sel</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">keep_n</span><span class="p">:</span>
             <span class="n">sel</span> <span class="o">=</span> <span class="p">[]</span>
@@ -1456,7 +1457,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Sets temp['selected'] based on a random subset of</span>
 <span class="sd">    the items currently in temp['selected'].</span>
 
-<span class="sd">    Selects n random elements from the list stored in temp['selected'].</span>
+<span class="sd">    Selects n distinct tickers from the list stored in temp['selected'].</span>
 <span class="sd">    This is useful for benchmarking against a strategy where we believe</span>
 <span class="sd">    the selection algorithm is adding value.</span>
 
@@ -1500,8 +1501,9 @@ window.runMermaid = runMermaid;</script>
             <span class="n">sel</span> <span class="o">=</span> <span class="n">_select_by_price</span><span class="p">(</span><span class="n">prices</span><span class="p">,</span> <span class="n">sel</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_no_data</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_negative</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">sel</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">sel</span><span class="p">))</span>
             <span class="n">n</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sel</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span><span class="p">)</span>
-            <span class="n">sel</span> <span class="o">=</span> <span class="n">random</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
+            <span class="n">sel</span> <span class="o">=</span> <span class="n">random</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="n">sel</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
 
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span> <span class="o">=</span> <span class="n">sel</span>
         <span class="k">return</span> <span class="kc">True</span></div>
@@ -2141,7 +2143,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        * maximum_iterations (int): Maximum iterations in iterative solutions</span>
 <span class="sd">          (default 100).</span>
 <span class="sd">        * tolerance (float): Tolerance level in iterative solutions (default 1E-8).</span>
-
+<span class="sd">        * lag (DateOffset): offset from now to the window's end (default zero).</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
@@ -2219,6 +2221,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        * covar_method (str): method used to estimate the covariance. See ffn's</span>
 <span class="sd">          calc_mean_var_weights for more details.</span>
 <span class="sd">        * rf (float): risk-free rate used in optimization.</span>
+<span class="sd">        * lag (DateOffset): offset from now to the window's end (default zero).</span>
 
 <span class="sd">    Sets:</span>
 <span class="sd">        * weights</span>
@@ -2283,7 +2286,7 @@ window.runMermaid = runMermaid;</script>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Sets temp['weights'] based on a random weight vector.</span>
 
-<span class="sd">    Sets random target weights for each security in 'selected'.</span>
+<span class="sd">    Sets random target weights for each distinct security in 'selected'.</span>
 <span class="sd">    This is useful for benchmarking against a strategy where we believe</span>
 <span class="sd">    the weighing algorithm is adding value.</span>
 
@@ -2317,7 +2320,7 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">weight_sum</span> <span class="o">=</span> <span class="n">weight_sum</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">sel</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">sel</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">])</span>
         <span class="n">n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sel</span><span class="p">)</span>
 
         <span class="c1"># No selection is a valid target state, independent of the requested sum.</span>
@@ -2478,6 +2481,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">          limit, and a missing volume counts as zero. A missing date skips the</span>
 <span class="sd">          rebalance. Naive dates are read in the time zone of tz-aware price data.</span>
 <span class="sd">        * limit (float): Largest fraction of the volume to trade.</span>
+<span class="sd">          For whole positions and a float16 or float32 limit, use the decimal</span>
+<span class="sd">          spellings of the limit and volume before rounding down.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        * ValueError: If the limit is not finite and positive, or a volume is negative.</span>
@@ -2492,11 +2497,16 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">volume</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">volume</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">volume</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">volume</span>
-        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">volume</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
+        <span class="n">table</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">volume</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">volume</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">volume</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">_table_date</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">False</span>
-        <span class="n">volume</span> <span class="o">=</span> <span class="n">volume</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
+        <span class="n">volume</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">date</span><span class="p">]</span>
+        <span class="n">limit</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span>
+        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span> <span class="ow">is</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="ow">and</span> <span class="n">limit</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span><span class="p">[()]</span>
+        <span class="n">decimal_limit</span> <span class="o">=</span> <span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">limit</span><span class="p">))</span> <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">integer_positions</span> <span class="ow">and</span> <span class="nb">type</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float16</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">factor</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">decimal_limit</span> <span class="k">if</span> <span class="n">decimal_limit</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">limit</span><span class="p">)</span>
 
         <span class="n">limits</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="o">|</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span><span class="o">.</span><span class="n">keys</span><span class="p">():</span>
@@ -2505,19 +2515,25 @@ window.runMermaid = runMermaid;</script>
             <span class="n">child</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">target</span><span class="o">.</span><span class="n">_lazy_children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
             <span class="k">if</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">SecurityBase</span><span class="p">):</span>
                 <span class="k">continue</span>
-            <span class="n">traded</span> <span class="o">=</span> <span class="n">volume</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+            <span class="c1"># A mixed-dtype row can widen the volume before it is converted to decimal.</span>
+            <span class="n">traded</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">date</span><span class="p">,</span> <span class="n">name</span><span class="p">]</span> <span class="k">if</span> <span class="n">decimal_limit</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">volume</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
             <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">traded</span><span class="p">):</span>
                 <span class="n">traded</span> <span class="o">=</span> <span class="mf">0.0</span>
             <span class="k">if</span> <span class="n">traded</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"volume of </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> is negative as of </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">now</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">units</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">traded</span><span class="p">)</span> <span class="o">*</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span>
+            <span class="n">units</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">traded</span><span class="p">)</span> <span class="o">*</span> <span class="n">factor</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">units</span><span class="p">):</span>
                 <span class="k">continue</span>
             <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">integer_positions</span><span class="p">:</span>
                 <span class="c1"># Resolve products such as 0.29 * 100 without rounding actual sub-share limits up.</span>
-                <span class="n">whole</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">units</span><span class="p">)</span>
-                <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">units</span> <span class="o">-</span> <span class="nb">round</span><span class="p">(</span><span class="n">units</span><span class="p">))</span> <span class="o">&lt;=</span> <span class="n">math</span><span class="o">.</span><span class="n">ulp</span><span class="p">(</span><span class="n">units</span><span class="p">):</span>
-                    <span class="n">whole</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">traded</span><span class="p">))</span> <span class="o">*</span> <span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)))</span>
+                <span class="k">if</span> <span class="n">decimal_limit</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">traded</span><span class="p">,</span> <span class="p">(</span><span class="nb">bool</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">)):</span>
+                        <span class="n">traded</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">traded</span><span class="p">)</span>
+                    <span class="n">whole</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">traded</span><span class="p">))</span> <span class="o">*</span> <span class="n">decimal_limit</span><span class="p">)</span>
+                <span class="k">elif</span> <span class="nb">abs</span><span class="p">(</span><span class="n">units</span> <span class="o">-</span> <span class="nb">round</span><span class="p">(</span><span class="n">units</span><span class="p">))</span> <span class="o">&lt;=</span> <span class="n">math</span><span class="o">.</span><span class="n">ulp</span><span class="p">(</span><span class="n">units</span><span class="p">):</span>
+                    <span class="n">whole</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">traded</span><span class="p">))</span> <span class="o">*</span> <span class="n">Fraction</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">limit</span><span class="p">)))</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">whole</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">units</span><span class="p">)</span>
                 <span class="n">units</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">whole</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">units</span> <span class="o">&gt;</span> <span class="n">whole</span><span class="p">:</span>
                     <span class="n">units</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">nextafter</span><span class="p">(</span><span class="n">units</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
@@ -3586,11 +3602,11 @@ window.runMermaid = runMermaid;</script>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Flow control Algo</span>
 
-<span class="sd">    It is usful for "inverting" other flow control algos,</span>
-<span class="sd">    For example Not( RunAfterDate(...) ), Not( RunAfterDays(...) ), etc</span>
+<span class="sd">    Inverts the result of a flow control Algo, for example</span>
+<span class="sd">    Not(RunAfterDate(...)) or Not(RunAfterDays(...)).</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        * list_of_algos (Algo): The algo to run and invert the return value of</span>
+<span class="sd">        * algo (Algo): The Algo whose return value is inverted.</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">algo</span><span class="p">):</span>
@@ -4173,7 +4189,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    still propagates for downstream handling, and missing security columns still contribute zero.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        * name (str): the name of the risk measure (IR01, PVBP, IsIndustials, etc).</span>
+<span class="sd">        * measure (str): The name of the risk measure (e.g. IR01 or PVBP).</span>
 <span class="sd">          The name must coincide with the keys of the dictionary passed to additional_data as the</span>
 <span class="sd">          "unit_risk" argument.</span>
 <span class="sd">        * history (int): The level of depth in the tree at which to track the time series of risk numbers.</span>

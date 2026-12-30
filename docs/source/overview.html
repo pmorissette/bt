@@ -359,7 +359,9 @@ with dates as rows and securities as columns. A string looks up the
 table by name in additional_data. Securities without a column have no
 limit, and a missing volume counts as zero. A missing date skips the
 rebalance. Naive dates are read in the time zone of tz-aware price data.</p></li>
-<li><p><strong>limit</strong> (<em>*</em>) – Largest fraction of the volume to trade.</p></li>
+<li><p><strong>limit</strong> (<em>*</em>) – Largest fraction of the volume to trade.
+For whole positions and a float16 or float32 limit, use the decimal
+spellings of the limit and volume before rounding down.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -426,11 +428,11 @@ With nonpositive equity, liquidation closes all holdings.</p>
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">Not</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">algo</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#Not"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.Not" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Flow control Algo</p>
-<p>It is usful for “inverting” other flow control algos,
-For example Not( RunAfterDate(…) ), Not( RunAfterDays(…) ), etc</p>
+<p>Inverts the result of a flow control Algo, for example
+Not(RunAfterDate(…)) or Not(RunAfterDays(…)).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>list_of_algos</strong> (<em>*</em>) – The algo to run and invert the return value of</p>
+<dd class="field-odd"><p><strong>algo</strong> (<em>*</em>) – The Algo whose return value is inverted.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1231,7 +1233,7 @@ have n items. If we have less than n, then temp[‘selected’] = [].</p></li>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.AlgoStack" title="bt.core.AlgoStack"><code class="xref py py-class docutils literal notranslate"><span class="pre">AlgoStack</span></code></a></p>
 <p>Sets temp[‘selected’] based on a random subset of
 the items currently in temp[‘selected’].</p>
-<p>Selects n random elements from the list stored in temp[‘selected’].
+<p>Selects n distinct tickers from the list stored in temp[‘selected’].
 This is useful for benchmarking against a strategy where we believe
 the selection algorithm is adding value.</p>
 <p>For example, if we are testing a momentum strategy and we want to see if
@@ -1296,7 +1298,7 @@ Useful when working with a large universe of different kinds of securities</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>ticker</strong> (<em>*</em>) – List of tickers to select.</p></li>
+<li><p><strong>tickers</strong> (<em>*</em>) – List of tickers to select.</p></li>
 <li><p><strong>include_no_data</strong> (<em>*</em>) – Include securities that do not have data?</p></li>
 <li><p><strong>include_negative</strong> (<em>*</em>) – Include securities that have negative
 or zero prices?</p></li>
@@ -1653,7 +1655,7 @@ still propagates for downstream handling, and missing security columns still con
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>name</strong> (<em>*</em>) – the name of the risk measure (IR01, PVBP, IsIndustials, etc).
+<li><p><strong>measure</strong> (<em>*</em>) – The name of the risk measure (e.g. IR01 or PVBP).
 The name must coincide with the keys of the dictionary passed to additional_data as the
 “unit_risk” argument.</p></li>
 <li><p><strong>history</strong> (<em>*</em>) – The level of depth in the tree at which to track the time series of risk numbers.
@@ -1764,6 +1766,7 @@ calc_erc_weights for more details. (default ccd).</p></li>
 <li><p><strong>maximum_iterations</strong> (<em>*</em>) – Maximum iterations in iterative solutions
 (default 100).</p></li>
 <li><p><strong>tolerance</strong> (<em>*</em>) – Tolerance level in iterative solutions (default 1E-8).</p></li>
+<li><p><strong>lag</strong> (<em>*</em>) – offset from now to the window’s end (default zero).</p></li>
 </ul>
 </dd>
 </dl>
@@ -1851,6 +1854,7 @@ each asset in the optimization.</p></li>
 <li><p><strong>covar_method</strong> (<em>*</em>) – method used to estimate the covariance. See ffn’s
 calc_mean_var_weights for more details.</p></li>
 <li><p><strong>rf</strong> (<em>*</em>) – risk-free rate used in optimization.</p></li>
+<li><p><strong>lag</strong> (<em>*</em>) – offset from now to the window’s end (default zero).</p></li>
 </ul>
 </dd>
 </dl>
@@ -1876,7 +1880,7 @@ calc_mean_var_weights for more details.</p></li>
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">bt.algos.</span></span><span class="sig-name descname"><span class="pre">WeighRandomly</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bounds</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0.0,</span> <span class="pre">1.0)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weight_sum</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/algos.html#WeighRandomly"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.algos.WeighRandomly" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#bt.core.Algo" title="bt.core.Algo"><code class="xref py py-class docutils literal notranslate"><span class="pre">Algo</span></code></a></p>
 <p>Sets temp[‘weights’] based on a random weight vector.</p>
-<p>Sets random target weights for each security in ‘selected’.
+<p>Sets random target weights for each distinct security in ‘selected’.
 This is useful for benchmarking against a strategy where we believe
 the weighing algorithm is adding value.</p>
 <p>For example, if we are testing a low-vol strategy and we want to see if
@@ -2334,6 +2338,10 @@ history and must cover every date after the initial price.</p></li>
 <p>Completed backtests supply the statistics price windows described in
 <a class="reference internal" href="#bt.backtest.Backtest" title="bt.backtest.Backtest"><code class="xref py py-class docutils literal notranslate"><span class="pre">Backtest</span></code></a>, rather than their full strategy price histories.
 GroupStats handles alignment when comparing backtests.</p>
+<p>Helper methods that take a <code class="docutils literal notranslate"><span class="pre">backtest</span></code> argument default to the first
+backtest when omitted. When an integer is passed explicitly, an integer
+matching a stored backtest name is treated as a name, and other
+integers use positional lookup.</p>
 </div>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -2364,12 +2372,13 @@ GroupStats handles alignment when comparing backtests.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.display_monthly_returns">
-<span class="sig-name descname"><span class="pre">display_monthly_returns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.display_monthly_returns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.display_monthly_returns" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">display_monthly_returns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.display_monthly_returns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.display_monthly_returns" title="Link to this definition">¶</a></dt>
 <dd><p>Display monthly returns for a specific backtest.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>backtest</strong> (<em>*</em>) – Backtest. Can be either a index (int) or the
-name (str)</p>
+<dd class="field-odd"><p><strong>backtest</strong> (<em>*</em>) – Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults
+to the first backtest.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -2383,12 +2392,13 @@ name (str)</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.get_security_weights">
-<span class="sig-name descname"><span class="pre">get_security_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.get_security_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.get_security_weights" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">get_security_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter=None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.get_security_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.get_security_weights" title="Link to this definition">¶</a></dt>
 <dd><dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>backtest</strong> – (str, int) Backtest can be either a index (int) or the
-name (str)</p></li>
+<li><p><strong>backtest</strong> – (str, int) Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults
+to the first backtest.</p></li>
 <li><p><strong>filter</strong> – (list, str) filter columns for specific columns. Filter
 is simply passed as is to DataFrame[filter], so use something
 that makes sense with a DataFrame.</p></li>
@@ -2418,12 +2428,13 @@ strategy (self.backtest_list[0].name)</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.get_weights">
-<span class="sig-name descname"><span class="pre">get_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.get_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.get_weights" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">get_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter=None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.get_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.get_weights" title="Link to this definition">¶</a></dt>
 <dd><dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>backtest</strong> – (str, int) Backtest can be either a index (int) or the
-name (str)</p></li>
+<li><p><strong>backtest</strong> – (str, int) Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults
+to the first backtest.</p></li>
 <li><p><strong>filter</strong> – (list, str) filter columns for specific columns. Filter
 is simply passed as is to DataFrame[filter], so use something
 that makes sense with a DataFrame.</p></li>
@@ -2437,13 +2448,14 @@ that makes sense with a DataFrame.</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.plot_histogram">
-<span class="sig-name descname"><span class="pre">plot_histogram</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_histogram"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_histogram" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">plot_histogram</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">**kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_histogram"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_histogram" title="Link to this definition">¶</a></dt>
 <dd><p>Plots the return histogram of a given backtest over time.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>backtest</strong> (<em>*</em>) – Backtest. Can be either a index (int) or the
-name (str)</p></li>
+<li><p><strong>backtest</strong> (<em>*</em>) – Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults
+to the first backtest.</p></li>
 <li><p><strong>kwds</strong> (<em>*</em>) – Keywords passed to plot_histogram</p></li>
 </ul>
 </dd>
@@ -2452,13 +2464,14 @@ name (str)</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.plot_security_weights">
-<span class="sig-name descname"><span class="pre">plot_security_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">figsize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(15,</span> <span class="pre">5)</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_security_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_security_weights" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">plot_security_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">figsize=(15</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">5)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">**kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_security_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_security_weights" title="Link to this definition">¶</a></dt>
 <dd><p>Plots the security weights of a given backtest over time.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>backtest</strong> (<em>*</em>) – Backtest. Can be either a index (int) or the
-name (str)</p></li>
+<li><p><strong>backtest</strong> (<em>*</em>) – Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults
+to the first backtest.</p></li>
 <li><p><strong>filter</strong> (<em>*</em>) – filter columns for specific columns. Filter
 is simply passed as is to DataFrame[filter], so use something
 that makes sense with a DataFrame.</p></li>
@@ -2471,13 +2484,14 @@ that makes sense with a DataFrame.</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="bt.backtest.Result.plot_weights">
-<span class="sig-name descname"><span class="pre">plot_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">figsize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(15,</span> <span class="pre">5)</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_weights" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">plot_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">backtest=&lt;first</span> <span class="pre">backtest&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">figsize=(15</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">5)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">**kwds</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/bt/backtest.html#Result.plot_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#bt.backtest.Result.plot_weights" title="Link to this definition">¶</a></dt>
 <dd><p>Plots the weights of a given backtest over time.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>backtest</strong> (<em>*</em>) – Backtest can be either a index (int) or the
-name (str)</p></li>
+<li><p><strong>backtest</strong> (<em>*</em>) – Backtest name or positional index (int).
+Stored names take precedence over positional indices; defaults to
+the first backtest.</p></li>
 <li><p><strong>filter</strong> (<em>*</em>) – filter columns for specific columns. Filter
 is simply passed as is to DataFrame[filter], so use something
 that makes sense with a DataFrame.</p></li>
