@@ -83,7 +83,8 @@ class Signal(bt.Algo):
             
         return True
 
-signalAlgo = Signal(pd.DateOffset(months=12),pd.DateOffset(months=1))
+# prices are month end, so step in month ends (Apr 30 minus DateOffset(months=1) is Mar 30 and misses Mar 31)
+signalAlgo = Signal(pd.offsets.MonthEnd(12),pd.offsets.MonthEnd(1))
     
 class WeighFromSignal(bt.Algo):
 
@@ -142,8 +143,8 @@ res.plot_security_weights();
 ```{image} _static/Trend_2_5_0.png
 ---
 class: pynb
-width: 876px
-height: 289px
+width: 874px
+height: 287px
 ---
 ```
 
@@ -202,23 +203,23 @@ t.positions
     </tr>
     <tr>
       <th>2017-08-31</th>
-      <td>631321.251898</td>
+      <td>651494.730438</td>
     </tr>
     <tr>
       <th>2017-09-30</th>
-      <td>631321.251898</td>
+      <td>651494.730438</td>
     </tr>
     <tr>
       <th>2017-10-31</th>
-      <td>631321.251898</td>
+      <td>651494.730438</td>
     </tr>
     <tr>
       <th>2017-11-30</th>
-      <td>631321.251898</td>
+      <td>651494.730438</td>
     </tr>
     <tr>
       <th>2017-12-31</th>
-      <td>631321.251898</td>
+      <td>651494.730438</td>
     </tr>
   </tbody>
 </table>
@@ -256,23 +257,23 @@ res.prices.tail()
   <tbody>
     <tr>
       <th>2017-08-31</th>
-      <td>240.302579</td>
+      <td>247.981299</td>
     </tr>
     <tr>
       <th>2017-09-30</th>
-      <td>255.046653</td>
+      <td>263.196510</td>
     </tr>
     <tr>
       <th>2017-10-31</th>
-      <td>254.464421</td>
+      <td>262.595673</td>
     </tr>
     <tr>
       <th>2017-11-30</th>
-      <td>265.182603</td>
+      <td>273.656349</td>
     </tr>
     <tr>
       <th>2017-12-31</th>
-      <td>281.069771</td>
+      <td>290.051181</td>
     </tr>
   </tbody>
 </table>
@@ -309,7 +310,7 @@ res.stats
   <tbody>
     <tr>
       <th>start</th>
-      <td>2009-02-28 00:00:00</td>
+      <td>2009-01-31 00:00:00</td>
     </tr>
     <tr>
       <th>end</th>
@@ -321,19 +322,19 @@ res.stats
     </tr>
     <tr>
       <th>total_return</th>
-      <td>1.810698</td>
+      <td>1.900512</td>
     </tr>
     <tr>
       <th>cagr</th>
-      <td>0.124045</td>
+      <td>0.126884</td>
     </tr>
     <tr>
       <th>max_drawdown</th>
-      <td>-0.267046</td>
+      <td>-0.27855</td>
     </tr>
     <tr>
       <th>calmar</th>
-      <td>0.464507</td>
+      <td>0.455517</td>
     </tr>
     <tr>
       <th>mtd</th>
@@ -369,7 +370,7 @@ res.stats
     </tr>
     <tr>
       <th>incep</th>
-      <td>0.124045</td>
+      <td>0.126884</td>
     </tr>
     <tr>
       <th>daily_sharpe</th>
@@ -405,27 +406,27 @@ res.stats
     </tr>
     <tr>
       <th>monthly_sharpe</th>
-      <td>0.767883</td>
+      <td>0.784009</td>
     </tr>
     <tr>
       <th>monthly_sortino</th>
-      <td>1.387225</td>
+      <td>1.416689</td>
     </tr>
     <tr>
       <th>monthly_mean</th>
-      <td>0.131999</td>
+      <td>0.134378</td>
     </tr>
     <tr>
       <th>monthly_vol</th>
-      <td>0.1719</td>
+      <td>0.171399</td>
     </tr>
     <tr>
       <th>monthly_skew</th>
-      <td>0.21428</td>
+      <td>0.201317</td>
     </tr>
     <tr>
       <th>monthly_kurt</th>
-      <td>0.921084</td>
+      <td>0.92633</td>
     </tr>
     <tr>
       <th>best_month</th>
@@ -437,27 +438,27 @@ res.stats
     </tr>
     <tr>
       <th>yearly_sharpe</th>
-      <td>0.540003</td>
+      <td>0.538885</td>
     </tr>
     <tr>
       <th>yearly_sortino</th>
-      <td>5.323415</td>
+      <td>4.593244</td>
     </tr>
     <tr>
       <th>yearly_mean</th>
-      <td>0.166647</td>
+      <td>0.167022</td>
     </tr>
     <tr>
       <th>yearly_vol</th>
-      <td>0.308605</td>
+      <td>0.30994</td>
     </tr>
     <tr>
       <th>yearly_skew</th>
-      <td>2.154823</td>
+      <td>2.104188</td>
     </tr>
     <tr>
       <th>yearly_kurt</th>
-      <td>5.129542</td>
+      <td>4.977569</td>
     </tr>
     <tr>
       <th>best_year</th>
@@ -465,11 +466,11 @@ res.stats
     </tr>
     <tr>
       <th>worst_year</th>
-      <td>-0.088543</td>
+      <td>-0.102849</td>
     </tr>
     <tr>
       <th>avg_drawdown</th>
-      <td>-0.091255</td>
+      <td>-0.092898</td>
     </tr>
     <tr>
       <th>avg_drawdown_days</th>
@@ -477,11 +478,11 @@ res.stats
     </tr>
     <tr>
       <th>avg_up_month</th>
-      <td>0.064341</td>
+      <td>0.062158</td>
     </tr>
     <tr>
       <th>avg_down_month</th>
-      <td>-0.015295</td>
+      <td>-0.015738</td>
     </tr>
     <tr>
       <th>win_year_perc</th>
@@ -489,7 +490,7 @@ res.stats
     </tr>
     <tr>
       <th>twelve_month_win_perc</th>
-      <td>0.484211</td>
+      <td>0.489583</td>
     </tr>
   </tbody>
 </table>
