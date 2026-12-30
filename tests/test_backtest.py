@@ -896,6 +896,21 @@ def test_turnover():
     assert np.allclose(t.turnover[dts[4]], 76100.0 / 1015285)
 
 
+@pytest.mark.parametrize(
+    ("strategy_type", "initial_capital", "expected"),
+    [(bt.Strategy, 1000.0, 0.0), (bt.Strategy, 0.0, np.nan), (bt.FixedIncomeStrategy, 1000.0, np.nan)],
+)
+def test_turnover_without_securities(strategy_type, initial_capital, expected):
+    dates = pd.date_range("2024-01-02", periods=3, tz="America/New_York")
+    prices = pd.DataFrame({"a": 100.0}, index=dates)
+    backtest = bt.Backtest(strategy_type("cash", children=["a"]), prices, initial_capital=initial_capital)
+
+    bt.run(backtest)
+
+    assert not backtest.strategy.securities
+    pd.testing.assert_series_equal(backtest.turnover, pd.Series(expected, index=backtest.dates))
+
+
 @pytest.mark.parametrize("initial_capital", [0.0, 1_000_000.0])
 @pytest.mark.parametrize(
     ("security_type", "quote"),
