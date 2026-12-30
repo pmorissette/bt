@@ -5495,6 +5495,33 @@ def test_bidoffer_custom():
     assert s.bidoffers_paid.iloc[i] == s.bidoffer_paid
 
 
+@pytest.mark.parametrize("with_spread", [False, True])
+@pytest.mark.parametrize("september", [("ES", "Sep"), ("ES", "Sep", "Call")])
+def test_transactions_keep_tuple_security_names(september, with_spread):
+    dates = pd.date_range("2024-01-02", periods=2)
+    june = ("ES", "Jun")
+    columns = pd.Index([june, september], tupleize_cols=len(june) == len(september))
+    prices = pd.DataFrame([[100.0, 105.0], [110.0, 115.0]], index=dates, columns=columns)
+    strategy = Strategy("roll")
+    if with_spread:
+        strategy.setup(prices, bidoffer=prices * 0 + 2.0)
+    else:
+        strategy.setup(prices)
+    strategy.adjust(1000)
+    strategy.update(dates[0])
+    strategy.transact(2, june)
+    strategy.update(dates[0])
+    strategy.update(dates[1])
+    strategy.transact(-2, june)
+    strategy.transact(2, september)
+    strategy.update(dates[1])
+
+    fills = [101.0, 109.0, 116.0] if with_spread else [100.0, 110.0, 115.0]
+    index = pd.MultiIndex.from_tuples([(dates[0], june), (dates[1], june), (dates[1], september)], names=["Date", "Security"])
+    expected = pd.DataFrame({"price": fills, "quantity": [2.0, -2.0, 2.0]}, index=index)
+    pd.testing.assert_frame_equal(strategy.get_transactions(), expected)
+
+
 @pytest.mark.parametrize(("multiplier", "quantity"), [(1, 2), (10, 2), (10, -2), (-2, 2), (0, 2)])
 @pytest.mark.parametrize("custom_price", [False, True])
 def test_transaction_prices_use_per_unit_bidoffer(multiplier, quantity, custom_price):
