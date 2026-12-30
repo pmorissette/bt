@@ -801,6 +801,14 @@ class Result(ffn.GroupStats):
         self.backtest_list = backtests
         self.backtests = {x.name: x for x in backtests}
 
+    def __getitem__(self, key):
+        if isinstance(key, numbers.Integral):
+            if key not in self:
+                key = self._names[key]
+            # Older ffn versions would treat a resolved integer name as an index again.
+            return dict.__getitem__(self, key)
+        return super().__getitem__(key)
+
     def display_monthly_returns(self, backtest=_DEFAULT_BACKTEST):
         """
         Display monthly returns for a specific backtest.
@@ -812,7 +820,7 @@ class Result(ffn.GroupStats):
 
         """
         key = self._get_backtest(backtest)
-        dict.__getitem__(self, key).display_monthly_returns()
+        self[key].display_monthly_returns()
 
     def get_monthly_max_drawdown(self):
         """Return maximum drawdown from monthly-resampled prices.
@@ -820,7 +828,7 @@ class Result(ffn.GroupStats):
         The final, potentially incomplete month is included.
         """
         return pd.Series(
-            {key: dict.__getitem__(self, key).monthly_prices.calc_max_drawdown() for key in self._names},
+            {key: self[key].monthly_prices.calc_max_drawdown() for key in self._names},
             name="monthly_max_drawdown",
         )
 
@@ -916,7 +924,7 @@ class Result(ffn.GroupStats):
 
         """
         key = self._get_backtest(backtest)
-        dict.__getitem__(self, key).plot_histogram(**kwds)
+        self[key].plot_histogram(**kwds)
 
     def _get_backtest(self, backtest):
         if backtest is _DEFAULT_BACKTEST:

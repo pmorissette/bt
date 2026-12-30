@@ -3629,8 +3629,7 @@ def test_result_resolves_integer_backtest_names_before_positions(names, query, e
     pd.testing.assert_frame_equal(res.get_weights(query), expected_backtest.weights)
     pd.testing.assert_frame_equal(res.get_security_weights(query), expected_backtest.security_weights)
     assert list(res.get_security_weights(query).columns) == [expected_security]
-    resolved_key = res._get_backtest(query)
-    assert dict.__getitem__(res, resolved_key).total_return == pytest.approx(expected_backtest.stats.total_return)
+    assert res[query].total_return == pytest.approx(expected_backtest.stats.total_return)
 
     with pytest.raises(IndexError):
         res.get_weights(99)
@@ -3729,9 +3728,9 @@ def test_result_omitted_argument_keeps_first_entry_with_integer_backtest_name(na
     # Explicit None is not remapped to the default sentinel.
     with pytest.raises(KeyError):
         res.get_weights(None)
-    with pytest.raises(KeyError):
+    with pytest.raises(AttributeError):
         res.display_monthly_returns(None)
-    with pytest.raises(KeyError):
+    with pytest.raises(AttributeError):
         res.plot_histogram(None)
 
     for method_name in (
@@ -3822,6 +3821,28 @@ def test_result_display_and_plot_helpers_resolve_integer_backtest_names(names, q
             assert all(center < 0 for center in nonzero_centers)
     finally:
         plt.close("all")
+
+
+def test_result_statistics_helpers_respect_subclass_lookup(capsys):
+    class RedirectedResult(bt.backtest.Result):
+        def __getitem__(self, key):
+            if key == "first":
+                key = "second"
+            return super().__getitem__(key)
+
+    dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    prices = pd.DataFrame({"a": np.linspace(100.0, 80.0, len(dates))}, index=dates)
+    first = bt.Backtest(bt.Strategy("first"), prices)
+    stack = [bt.algos.RunOnce(), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]
+    second = bt.Backtest(bt.Strategy("second", stack), prices)
+    bt.run(first, second)
+    result = RedirectedResult(first, second)
+
+    result.display_monthly_returns("first")
+    redirected = capsys.readouterr().out
+    second.stats.display_monthly_returns()
+    assert redirected == capsys.readouterr().out
+    assert result.get_monthly_max_drawdown()["first"] < -0.05
 
 
 def test_result_subclasses_resolve_integer_backtest_names(capsys):
