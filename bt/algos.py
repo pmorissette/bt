@@ -1486,6 +1486,13 @@ class WeighTarget(Algo):
             return False
 
 
+def _distinct_risk_selection(selected):
+    # A boolean indexer selects columns by position or alignment, not by label.
+    if pd.api.types.is_bool_dtype(selected) or pd.api.types.infer_dtype(selected, skipna=False) == "boolean":
+        return selected
+    return list(dict.fromkeys(selected))
+
+
 class WeighInvVol(Algo):
     """
     Sets temp['weights'] based on the inverse volatility Algo.
@@ -1519,7 +1526,7 @@ class WeighInvVol(Algo):
         self.lag = lag
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = _distinct_risk_selection(target.temp["selected"])
 
         if len(selected) == 0:
             target.temp["weights"] = {}
@@ -1563,6 +1570,10 @@ class WeighERC(Algo):
     See:
         https://en.wikipedia.org/wiki/Risk_parity
 
+    Explicit initial and risk weights follow the first occurrence of each
+    distinct ticker. A vector with one entry per selection instead sums the
+    entries for repeated tickers.
+
     Args:
         * lookback (DateOffset): lookback period for estimating covariance
         * initial_weights (list): Starting asset weights [default inverse vol].
@@ -1605,12 +1616,51 @@ class WeighERC(Algo):
         self.tolerance = tolerance
         self.lag = lag
 
+    @staticmethod
+    def _merge_selected_weights(values, original, selected, parameter):
+        if values is None:
+            return None
+        weights = np.asarray(values)
+        if weights.shape not in ((len(original),), (len(selected),)):
+            raise ValueError(f"{parameter} must have one value per selected or distinct ticker")
+        if weights.dtype.kind not in "biufO" or (weights.dtype.kind == "O" and any(np.iscomplexobj(value) for value in weights)):
+            raise ValueError(f"{parameter} must contain real numeric values")
+        try:
+            weights = weights.astype(float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{parameter} must contain real numeric values") from exc
+        risk = parameter == "risk_weights"
+        finite = np.isfinite(weights).all()
+        if risk and (not finite or (weights < 0).any() or not (weights > 0).any()):
+            raise ValueError("risk_weights must be finite and nonnegative with a positive total")
+        if not finite:
+            raise ValueError(f"{parameter} must be finite")
+        if len(weights) == len(selected):
+            return weights
+        if risk:
+            weights = weights / weights.max()
+            weights /= weights.sum()
+        combined = dict.fromkeys(selected, 0.0)
+        for name, weight in zip(original, weights):
+            combined[name] += float(weight)
+        weights = np.array(list(combined.values()))
+        if not np.isfinite(weights).all():
+            raise ValueError(f"Combined {parameter} must be finite")
+        return weights
+
     def __call__(self, target):
-        selected = target.temp["selected"]
+        original = target.temp["selected"]
+        selected = _distinct_risk_selection(original)
 
         if len(selected) == 0:
             target.temp["weights"] = {}
             return True
+
+        initial_weights = self.initial_weights
+        risk_weights = self.risk_weights
+        if len(selected) != len(original):
+            initial_weights = self._merge_selected_weights(initial_weights, original, selected, "initial_weights")
+            risk_weights = self._merge_selected_weights(risk_weights, original, selected, "risk_weights")
 
         if len(selected) == 1:
             target.temp["weights"] = {selected[0]: 1.0}
@@ -1620,8 +1670,8 @@ class WeighERC(Algo):
         prc = target.universe.loc[t0 - self.lookback : t0, selected]
         tw = bt.ffn.calc_erc_weights(
             prc.to_returns().dropna(),
-            initial_weights=self.initial_weights,
-            risk_weights=self.risk_weights,
+            initial_weights=initial_weights,
+            risk_weights=risk_weights,
             covar_method=self.covar_method,
             risk_parity_method=self.risk_parity_method,
             maximum_iterations=self.maximum_iterations,
@@ -1678,7 +1728,7 @@ class WeighMeanVar(Algo):
         self.rf = rf
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = _distinct_risk_selection(target.temp["selected"])
 
         if len(selected) == 0:
             target.temp["weights"] = {}
@@ -2105,26 +2155,39 @@ class LimitWeights(Algo):
         if len(tw) == 0:
             return True
 
+        limit = _promote_narrow_float(self.limit)
+        if isinstance(tw, pd.Series):
+            if isinstance(tw.dtype, pd.Float32Dtype) or (isinstance(tw.dtype, np.dtype) and tw.dtype.type in (np.float16, np.float32)):
+                tw = tw.astype(float)
+            elif tw.dtype == object and any(_promote_narrow_float(v) is not v for v in tw):
+                tw = tw.map(_promote_narrow_float)
+        elif isinstance(tw, dict) and any(_promote_narrow_float(v) is not v for v in tw.values()):
+            tw = {k: _promote_narrow_float(v) for k, v in tw.items()}
+
         # if the limit < equal weight then set weights to 0
-        if self.limit < 1.0 / len(tw):
+        if limit < 1.0 / len(tw):
             tw = {}
         else:
-            tw = bt.ffn.limit_weights(tw, self.limit)
+            tw = bt.ffn.limit_weights(tw, limit)
         target.temp["weights"] = tw
 
         return True
 
 
-def _estimate_covariance(algo, returns, *, standard_columns=None):
+def _estimate_covariance(algo, returns, *, standard_columns=None, allow_empty=False):
     """Return the covariance and selected method using shared sampling policy."""
     # Keep branch-local selector reads observable to Algo subclasses.
     if algo.covar_method == "ledoit-wolf":
         covar_method = "ledoit-wolf"
-        covar = pd.DataFrame(
-            sklearn.covariance.ledoit_wolf(returns.dropna())[0],
-            index=returns.columns,
-            columns=returns.columns,
-        )
+        clean = returns.dropna()
+        if clean.empty and allow_empty:
+            covar = pd.DataFrame(np.nan, index=returns.columns, columns=returns.columns)
+        else:
+            covar = pd.DataFrame(
+                sklearn.covariance.ledoit_wolf(clean)[0],
+                index=returns.columns,
+                columns=returns.columns,
+            )
     elif algo.covar_method == "standard":
         covar_method = "standard"
         if standard_columns is not None:
@@ -2348,7 +2411,7 @@ class PTE_Rebalance(Algo):
         # price history is too short to estimate its covariance.
         active_columns = weights.index[weights != 0]
         standard_columns = active_columns if 0 < len(active_columns) < len(weights) else None
-        covar, _ = _estimate_covariance(self, returns, standard_columns=standard_columns)
+        covar, _ = _estimate_covariance(self, returns, standard_columns=standard_columns, allow_empty=True)
         if standard_columns is not None and covar.index.equals(standard_columns):
             weights = weights.loc[standard_columns]
 
@@ -2358,8 +2421,6 @@ class PTE_Rebalance(Algo):
             return False
         # vol is too high
         return PTE_vol > self.PTE_volatility_cap
-
-        return True
 
 
 class CapitalFlow(Algo):
@@ -2901,12 +2962,14 @@ class RebalanceOverTime(Algo):
         # if _weights are not None, we have some work to do
         if self._weights is not None:
             # Normalize NAV weights to the investable-slice units Rebalance expects.
+            full_cash = False
             scale = 1.0
             if "cash" in target.temp and not target.fixed_income:
                 scale -= _promote_narrow_float(target.temp["cash"])
                 # Full cash delegates to Rebalance's immediate close without division.
                 if scale == 0.0:
                     scale = 1.0
+                    full_cash = True
             # FI current weights use today's total, not the requested notional base.
             # A NumPy float64 numerator prevents low-precision bases from downcasting it.
             notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
@@ -2936,12 +2999,17 @@ class RebalanceOverTime(Algo):
             target.temp["weights"] = tgt
             self._rb(target)
 
-            # dec _days_left. If 0, set to None & set _weights to None
-            self._days_left -= 1
-
-            if self._days_left == 0:
+            # Full cash liquidates immediately, so no phased steps remain for later bars.
+            if full_cash:
                 self._days_left = None
                 self._weights = None
+            else:
+                # dec _days_left. If 0, set to None & set _weights to None
+                self._days_left -= 1
+
+                if self._days_left == 0:
+                    self._days_left = None
+                    self._weights = None
 
         return True
 

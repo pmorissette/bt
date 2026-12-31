@@ -7009,3 +7009,458 @@ def test_strategybase_rebalance_preserves_real_fractional_targets(capital, price
     strategy.transact(holding, "a")
     strategy.rebalance(weight, "a")
     assert strategy["a"].position == expected
+
+
+def _make_lazy_child_strategy(name, children, *, lazy_add, run_on_first_date=True, commissions=None):
+    schedule = bt.algos.RunOnce() if run_on_first_date else bt.algos.RunDaily()
+    child = bt.Strategy(
+        name,
+        algos=[
+            schedule,
+            bt.algos.SelectAll(),
+            bt.algos.WeighEqually(),
+            bt.algos.Rebalance(),
+        ],
+        children=children,
+    )
+    child.lazy_add = lazy_add
+    if commissions is not None:
+        child.set_commissions(commissions)
+    return child
+
+
+def test_lazy_strategy_child_stays_unmaterialized_when_untraded():
+    dates = pd.bdate_range("2020-01-01", periods=4)
+    prices = pd.DataFrame({"a": [100.0, 102.0, 104.0, 106.0], "b": [50.0, 51.0, 52.0, 53.0]}, index=dates)
+
+    sub = _make_lazy_child_strategy("sub", ["b"], lazy_add=True)
+    parent = bt.Strategy(
+        "parent",
+        algos=[bt.algos.RunOnce(), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()],
+        children=["a", sub],
+    )
+    backtest = bt.Backtest(parent, prices, initial_capital=1000.0, integer_positions=False)
+    backtest.run()
+
+    assert list(backtest.strategy.children) == ["a"]
+    assert backtest.strategy._strat_children == []
+    assert list(backtest.strategy.universe.columns) == ["a"]
+    assert "sub" in backtest.strategy._lazy_children
+    assert backtest.strategy.children["a"].position == pytest.approx(10.0)
+    assert backtest.strategy.value == pytest.approx(1060.0)
+
+
+def test_lazy_strategy_activation_preserves_pending_parent_valuation():
+    date = pd.Timestamp("2020-01-01")
+    child = bt.Strategy("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[bt.Security("a"), child])
+    parent.set_commissions(lambda q, p: 7.0)
+    parent.setup(pd.DataFrame({"a": [100.0]}, index=[date]))
+    parent.adjust(1000.0)
+    parent.update(date)
+
+    parent.transact(1.0, "a")
+    parent.rebalance(0.5, "sub", base=1000.0, update=False)
+
+    assert parent.value == pytest.approx(993.0)
+
+
+def test_lazy_fixed_income_child_setup_failure_does_not_register_child():
+    date = pd.Timestamp("2020-01-01")
+    child = bt.FixedIncomeStrategy("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    parent.setup(pd.DataFrame({"a": [100.0]}, index=[date]))
+    parent.adjust(1000.0)
+    parent.update(date)
+
+    for _ in range(2):
+        with pytest.raises(ValueError, match="Cannot have fixed income strategy child"):
+            parent.allocate(500.0, child="sub")
+        assert not parent.children
+        assert "sub" not in parent.universe.columns
+        parent.update(date)
+        assert parent.capital == 1000.0
+
+
+def test_lazy_strategy_retries_failed_initial_update_and_publishes_quote():
+    class FailsOnActivation(bt.Strategy):
+        def update(self, date, data=None, inow=None):
+            if self.parent is not self and self.root.fail_activation:
+                raise ValueError("activation failed")
+            return super().update(date, data, inow)
+
+    dates = pd.date_range("2020-01-01", periods=2)
+    child = FailsOnActivation("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    parent.setup(pd.DataFrame({"a": [100.0, 101.0]}, index=dates))
+    parent.adjust(1000.0)
+    parent.update(dates[0])
+    parent.update(dates[1])
+    parent.fail_activation = True
+
+    with pytest.raises(ValueError, match="activation failed"):
+        parent.allocate(500.0, child="sub")
+    assert not parent.children
+    assert "sub" not in parent.universe.columns
+
+    parent.fail_activation = False
+    parent.allocate(500.0, child="sub", update=False)
+    expected = pd.Series([np.nan, 100.0], index=dates, name="sub")
+    pd.testing.assert_series_equal(parent.universe["sub"], expected)
+
+
+def test_restore_strategy_with_legacy_lazy_child_registry():
+    date = pd.Timestamp("2020-01-01")
+    child = bt.Strategy("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    parent.setup(pd.DataFrame({"a": [100.0]}, index=[date]))
+    parent.adjust(1000.0)
+    # Older saves listed unmaterialized strategies alongside active children.
+    parent._has_strat_children = True
+    parent._strat_children.append("sub")
+
+    restored = pickle.loads(pickle.dumps(parent))
+    restored.update(date)
+    restored.allocate(500.0, child="sub")
+    assert restored.children["sub"].capital == 500.0
+
+
+def test_lazy_strategy_activation_keeps_the_configured_commission_callable():
+    class Commission:
+        fee = 1.0
+
+        def __call__(self, q, p):
+            return self.fee
+
+    date = pd.Timestamp("2020-01-01")
+    child = bt.Strategy("sub", children=["a"])
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    commission = Commission()
+    parent.set_commissions(commission)
+    parent.setup(pd.DataFrame({"a": [100.0]}, index=[date]))
+    parent.adjust(1000.0)
+    parent.update(date)
+
+    parent.allocate(500.0, child="sub")
+    commission.fee = 4.0
+    parent["sub"].transact(1.0, "a")
+
+    assert parent["sub"].fees.loc[date] == 4.0
+
+
+def test_lazy_strategy_activation_before_first_update_preserves_price_index():
+    dates = pd.date_range("2020-01-01", periods=2)
+    child = bt.Strategy("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    parent.setup(pd.DataFrame({"a": [100.0, 101.0]}, index=dates))
+    parent.adjust(1000.0)
+
+    parent.allocate(500.0, child="sub")
+
+    pd.testing.assert_index_equal(parent._universe.index, dates)
+    assert parent._universe["sub"].isna().all()
+
+
+def test_lazy_strategy_activation_publishes_overridden_price():
+    class PremiumStrategy(bt.Strategy):
+        @property
+        def price(self):
+            return 2.0 * super().price
+
+    date = pd.Timestamp("2020-01-01")
+    child = PremiumStrategy("sub")
+    child.lazy_add = True
+    parent = bt.Strategy("parent", children=[child])
+    parent.setup(pd.DataFrame({"a": [100.0]}, index=[date]))
+    parent.adjust(1000.0)
+    parent.update(date)
+
+    parent.allocate(500.0, child="sub", update=False)
+    first_quote = parent.universe.at[date, "sub"]
+    parent.update(date)
+
+    assert first_quote == parent.universe.at[date, "sub"] == parent["sub"].price
+
+
+def test_lazy_strategy_child_materializes_with_clean_universe_and_matches_eager():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 103.0, 102.0, 105.0],
+            "b": [50.0, 51.0, 50.0, 52.0, 54.0],
+        },
+        index=dates,
+    )
+
+    def run_case(lazy_add):
+        sub = bt.Strategy(
+            "sub",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ],
+            children=["b"],
+        )
+        sub.lazy_add = lazy_add
+        parent = bt.Strategy(
+            "parent",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(sub=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=["a", sub],
+        )
+        backtest = bt.Backtest(parent, prices, initial_capital=1000.0, integer_positions=False)
+        backtest.run()
+        return backtest
+
+    eager = run_case(False)
+    lazy = run_case(True)
+
+    sub_node = lazy.strategy.children["sub"]
+    assert "sub" not in sub_node.universe.columns
+    assert list(sub_node.universe.columns) == ["b"]
+    assert lazy.strategy._strat_children == ["sub"]
+    assert sub_node.children["b"].position == pytest.approx(eager.strategy.children["sub"].children["b"].position)
+    assert sub_node.children["b"].position > 0.0
+    pd.testing.assert_series_equal(lazy.strategy.values, eager.strategy.values)
+    pd.testing.assert_series_equal(lazy.strategy.prices, eager.strategy.prices)
+    pd.testing.assert_series_equal(lazy.strategy.universe["sub"].loc[dates[1] :], eager.strategy.universe["sub"].loc[dates[1] :])
+
+
+@pytest.mark.parametrize("custom_child_comm", [False, True])
+def test_lazy_strategy_child_inherits_parent_commissions(custom_child_comm):
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 103.0, 102.0, 105.0],
+            "b": [50.0, 51.0, 50.0, 52.0, 54.0],
+        },
+        index=dates,
+    )
+    def parent_comm(q, p):
+        return abs(q) * 0.5
+
+    def child_comm(q, p):
+        return abs(q) * 1.5
+
+    child_comm_fn = child_comm if custom_child_comm else None
+
+    def run_case(lazy_add):
+        sub = bt.Strategy(
+            "sub",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ],
+            children=["b"],
+        )
+        sub.lazy_add = lazy_add
+        if child_comm_fn is not None:
+            sub.set_commissions(child_comm_fn)
+        parent = bt.Strategy(
+            "parent",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(sub=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=["a", sub],
+        )
+        backtest = bt.Backtest(parent, prices, initial_capital=1000.0, commissions=parent_comm, integer_positions=False)
+        backtest.run()
+        return backtest
+
+    eager = run_case(False)
+    lazy = run_case(True)
+
+    expected_paper_fee = eager.strategy.children["sub"]._paper.fees.iloc[2]
+    assert expected_paper_fee > 0.0
+    assert lazy.strategy.children["sub"]._paper.fees.iloc[2] == pytest.approx(expected_paper_fee)
+    assert lazy.strategy.children["sub"].fees.iloc[2] == pytest.approx(eager.strategy.children["sub"].fees.iloc[2])
+    pd.testing.assert_series_equal(lazy.strategy.prices, eager.strategy.prices)
+    pd.testing.assert_series_equal(lazy.strategy.values, eager.strategy.values)
+
+
+def test_lazy_strategy_child_nested_and_commissions():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 103.0, 102.0, 105.0],
+            "b": [50.0, 51.0, 50.0, 52.0, 54.0],
+        },
+        index=dates,
+    )
+    def comm(q, p):
+        return abs(q) * 0.25
+
+    def run_case(lazy_add):
+        grandchild = bt.Strategy(
+            "grandchild",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ],
+            children=["b"],
+        )
+        grandchild.lazy_add = lazy_add
+        child = bt.Strategy(
+            "child",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(grandchild=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=[grandchild],
+        )
+        child.lazy_add = lazy_add
+        root = bt.Strategy(
+            "root",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(child=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=["a", child],
+        )
+        backtest = bt.Backtest(root, prices, initial_capital=1000.0, commissions=comm, integer_positions=False)
+        backtest.run()
+        return backtest
+
+    eager = run_case(False)
+    lazy = run_case(True)
+
+    grandchild_node = lazy.strategy.children["child"].children["grandchild"]
+    assert grandchild_node.children["b"].position > 0.0
+    assert grandchild_node._paper.fees.iloc[2] > 0.0
+    pd.testing.assert_series_equal(lazy.strategy.values, eager.strategy.values)
+    pd.testing.assert_series_equal(lazy.strategy.prices, eager.strategy.prices)
+    pd.testing.assert_series_equal(lazy.strategy.fees, eager.strategy.fees)
+
+
+def test_lazy_fixed_income_strategy_child_matches_eager():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame({"bond": [100.0, 101.0, 102.0, 101.5, 103.0]}, index=dates)
+    notional = pd.Series([1000.0], index=[dates[1]])
+
+    def run_case(lazy_add):
+        sub = bt.FixedIncomeStrategy(
+            "sub",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SetNotional("notional"),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ],
+            children=["bond"],
+        )
+        sub.lazy_add = lazy_add
+        parent = bt.FixedIncomeStrategy(
+            "parent",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SetNotional("notional"),
+                bt.algos.WeighSpecified(sub=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=[sub],
+        )
+        backtest = bt.Backtest(parent, prices, additional_data={"notional": notional})
+        backtest.run()
+        return backtest
+
+    eager = run_case(False)
+    lazy = run_case(True)
+
+    assert lazy.strategy.children["sub"].children["bond"].position == pytest.approx(eager.strategy.children["sub"].children["bond"].position)
+    assert lazy.strategy.children["sub"].children["bond"].position > 0.0
+    pd.testing.assert_series_equal(lazy.strategy.values, eager.strategy.values)
+    pd.testing.assert_series_equal(lazy.strategy.prices, eager.strategy.prices)
+
+
+def test_lazy_strategy_child_wires_cost_model_in_real_and_paper_trees():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 103.0, 102.0, 105.0],
+            "b": [50.0, 51.0, 50.0, 52.0, 54.0],
+        },
+        index=dates,
+    )
+    volume = pd.DataFrame(1_000_000.0, index=dates, columns=prices.columns)
+    volatility = pd.DataFrame(0.02, index=dates, columns=prices.columns)
+
+    def run_case(lazy_add):
+        grandchild = bt.Strategy(
+            "grandchild",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.SelectAll(),
+                bt.algos.WeighEqually(),
+                bt.algos.Rebalance(),
+            ],
+            children=["b"],
+        )
+        grandchild.lazy_add = lazy_add
+        child = bt.Strategy(
+            "child",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(grandchild=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=[grandchild],
+        )
+        child.lazy_add = lazy_add
+        root = bt.Strategy(
+            "root",
+            algos=[
+                bt.algos.RunOnDate(dates[1]),
+                bt.algos.WeighSpecified(child=1.0),
+                bt.algos.Rebalance(),
+            ],
+            children=["a", child],
+        )
+        backtest = bt.Backtest(
+            root,
+            prices,
+            initial_capital=1000.0,
+            commissions=bt.AlmgrenChrissCostModel(alpha=0, beta=0, epsilon=0.02),
+            volume=volume,
+            volatility=volatility,
+            integer_positions=False,
+        )
+        backtest.run()
+        return backtest
+
+    eager = run_case(False)
+    lazy = run_case(True)
+
+    eager_gc = eager.strategy.children["child"].children["grandchild"]
+    lazy_gc = lazy.strategy.children["child"].children["grandchild"]
+    assert lazy_gc._paper.fees.iloc[2] > 0.0
+    assert lazy_gc._paper.fees.iloc[2] == pytest.approx(eager_gc._paper.fees.iloc[2])
+    assert lazy.strategy.children["child"]._paper.fees.iloc[2] == pytest.approx(
+        eager.strategy.children["child"]._paper.fees.iloc[2]
+    )
+    pd.testing.assert_series_equal(lazy.strategy.values, eager.strategy.values)
+    pd.testing.assert_series_equal(lazy.strategy.prices, eager.strategy.prices)
+    pd.testing.assert_series_equal(lazy.strategy.fees, eager.strategy.fees)
+    pd.testing.assert_series_equal(
+        lazy.strategy.universe["child"].loc[dates[1] :],
+        eager.strategy.universe["child"].loc[dates[1] :],
+    )

@@ -310,11 +310,13 @@ class Node:
                     self.children[c.name] = c
                     self._childrenv.append(c)
 
-                # if strategy, turn on flag and add name to list
-                # strategy children have special treatment
+                # if strategy, turn on flag and add name to list once active;
+                # lazy strategy children register when materialized
                 if isinstance(c, StrategyBase):
-                    self._has_strat_children = True
-                    self._strat_children.append(c.name)
+                    if not getattr(c, "lazy_add", False):
+                        self._has_strat_children = True
+                        if c.name not in self._strat_children:
+                            self._strat_children.append(c.name)
                 # if not strategy, then we will want to add this to
                 # universe_tickers to filter on setup
                 elif c.name not in self._universe_tickers:
@@ -570,6 +572,10 @@ class StrategyBase(Node):
         if "_recorded_flows" not in state:
             # An older pickle may have pending adjustments. Revalue on the next update.
             self._recorded_flows = math.nan
+        if any(name not in self.children for name in self._strat_children):
+            # Older saves also registered strategy children that were still lazy.
+            self._strat_children = [name for name in self._strat_children if name in self.children]
+            self._has_strat_children = bool(self._strat_children)
 
     @property
     def price(self):
@@ -1418,6 +1424,9 @@ class StrategyBase(Node):
         for c in self._childrenv:
             if isinstance(c, StrategyBase):
                 c.set_commissions(fn)
+        for c in self._lazy_children.values():
+            if isinstance(c, StrategyBase):
+                c.set_commissions(fn)
 
     def get_transactions(self):
         """
@@ -1491,6 +1500,11 @@ class StrategyBase(Node):
 
     def _create_child_if_needed(self, child):
         if child not in self.children:
+            template = self._lazy_children.get(child)
+            if isinstance(template, StrategyBase):
+                self._activate_lazy_strategy(child, template)
+                return
+
             # Look up name in lazy children, or create a default security
             c = self._lazy_children.pop(child, Security(child))
             c.lazy_add = False
@@ -1498,9 +1512,47 @@ class StrategyBase(Node):
             # add child to tree
             self._add_children([c], dc=False)
             c.setup(self._universe, **self._setup_kwargs)
-
             # update to bring up to speed
             c.update(self.now)
+
+    def _activate_lazy_strategy(self, child, c):
+        # Setup and the first paper update can mutate the subtree before failing.
+        commission_fn = self.commission_fn
+        child_commission = c.commission_fn
+        memo = {id(commission_fn): commission_fn}
+        if getattr(child_commission, "__self__", None) is not c:
+            memo[id(child_commission)] = child_commission
+        backup = deepcopy(c, memo)
+        del self._lazy_children[child]
+        c.lazy_add = False
+        c._weight = 0.0
+        universe = self._universe
+        prior_quote = universe[child].copy() if child in universe else None
+        stale = self.root.stale
+        try:
+            self._add_children([c], dc=False)
+            if getattr(commission_fn, "__func__", None) is not StrategyBase._dflt_comm_fn and getattr(c.commission_fn, "__func__", None) is StrategyBase._dflt_comm_fn:
+                c.set_commissions(commission_fn)
+            c.setup_from_parent()
+            c.update(self.now)
+            if self.now in universe.index:
+                universe.at[self.now, child] = c.price
+        except Exception:
+            if self.children.get(child) is c:
+                del self.children[child]
+                self._childrenv.remove(c)
+                self._strat_children.remove(child)
+                self._has_strat_children = bool(self._strat_children)
+            if prior_quote is not None:
+                universe[child] = prior_quote
+            elif child in universe:
+                del universe[child]
+            self._lazy_children[child] = backup
+            raise
+        finally:
+            self._last_chk = None
+            # A child-only update must not clear pending parent trades.
+            self.root.stale = stale or self.root.stale
 
 
 class SecurityBase(Node):
