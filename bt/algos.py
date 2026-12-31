@@ -1519,7 +1519,7 @@ class WeighInvVol(Algo):
         self.lag = lag
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = list(dict.fromkeys(target.temp["selected"]))
 
         if len(selected) == 0:
             target.temp["weights"] = {}
@@ -1606,7 +1606,7 @@ class WeighERC(Algo):
         self.lag = lag
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = list(dict.fromkeys(target.temp["selected"]))
 
         if len(selected) == 0:
             target.temp["weights"] = {}
@@ -1678,7 +1678,7 @@ class WeighMeanVar(Algo):
         self.rf = rf
 
     def __call__(self, target):
-        selected = target.temp["selected"]
+        selected = list(dict.fromkeys(target.temp["selected"]))
 
         if len(selected) == 0:
             target.temp["weights"] = {}

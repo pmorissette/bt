@@ -10086,3 +10086,123 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "weigh_algo_factory",
+    [
+        lambda: algos.WeighInvVol(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighERC(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighMeanVar(lookback=pd.DateOffset(days=10)),
+    ],
+    ids=["WeighInvVol", "WeighERC", "WeighMeanVar"],
+)
+def test_risk_weight_algos_deduplicate_selected_without_mutating_input(weigh_algo_factory):
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 102.0, 101.0, 104.0, 103.0, 106.0],
+            "b": [50.0, 48.0, 49.5, 47.0, 48.5, 46.0],
+        },
+        index=dates,
+    )
+    dup_selected = ["b", "a", "b"]
+    unique_selected = list(dict.fromkeys(dup_selected))
+
+    s_dup = bt.Strategy("s_dup")
+    s_dup.setup(prices)
+    s_dup.update(dates[-1])
+    s_dup.temp["selected"] = dup_selected
+
+    s_uniq = bt.Strategy("s_uniq")
+    s_uniq.setup(prices)
+    s_uniq.update(dates[-1])
+    s_uniq.temp["selected"] = unique_selected
+
+    assert weigh_algo_factory()(s_dup)
+    assert weigh_algo_factory()(s_uniq)
+
+    assert dup_selected == ["b", "a", "b"]
+    assert list(s_dup.temp["weights"].index) == ["b", "a"]
+    assert s_dup.temp["weights"].to_dict() == pytest.approx(s_uniq.temp["weights"].to_dict(), abs=1e-12)
+    assert s_dup.temp["weights"].sum() == pytest.approx(1.0, abs=1e-12)
+
+
+def test_weigh_inv_vol_duplicate_selected_does_not_trade_wrong_direction_in_backtest():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 102.0, 103.0, 104.0],
+            "b": [100.0, 90.0, 110.0, 92.0, 115.0],
+        },
+        index=dates,
+    )
+
+    class SeedAndDuplicateSelect(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[1]:
+                # Hold 'a' at ~20% before rebalancing to inverse-vol target (~33%).
+                target.allocate(20_000.0, child="a")
+                return False
+            if target.now != dates[-1]:
+                return False
+            target.temp["selected"] = ["a", "a", "b"]
+            return True
+
+    s_dup = bt.Strategy("s_dup", [SeedAndDuplicateSelect(), algos.WeighInvVol(lookback=pd.DateOffset(days=10)), algos.Rebalance()])
+    bt_dup = bt.Backtest(s_dup, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_dup.run()
+
+    class SeedAndUniqueSelect(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[1]:
+                target.allocate(20_000.0, child="a")
+                return False
+            if target.now != dates[-1]:
+                return False
+            target.temp["selected"] = ["a", "b"]
+            return True
+
+    s_uniq = bt.Strategy("s_uniq", [SeedAndUniqueSelect(), algos.WeighInvVol(lookback=pd.DateOffset(days=10)), algos.Rebalance()])
+    bt_uniq = bt.Backtest(s_uniq, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_uniq.run()
+
+    pd.testing.assert_frame_equal(bt_dup.strategy.positions, bt_uniq.strategy.positions)
+    pd.testing.assert_series_equal(bt_dup.strategy.values, bt_uniq.strategy.values)
+    # 'a' was ~192 shares (~20%) on dates[1]; rebalancing to ~33% must buy above 192, not sell down.
+    pos_before = bt_uniq.strategy.positions.loc[dates[1], "a"]
+    assert bt_dup.strategy.positions.loc[dates[-1], "a"] > pos_before
+
+
+@pytest.mark.parametrize(
+    "weigh_algo_factory",
+    [
+        lambda: algos.WeighInvVol(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighERC(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighMeanVar(lookback=pd.DateOffset(days=10)),
+    ],
+    ids=["WeighInvVol", "WeighERC", "WeighMeanVar"],
+)
+def test_risk_weight_algos_duplicate_singleton_selected_returns_full_weight(weigh_algo_factory):
+    dates = pd.DatetimeIndex(["2020-01-01"])
+    prices = pd.DataFrame({"a": [100.0]}, index=dates)
+    s = bt.Strategy("s")
+    s.setup(prices)
+    s.update(dates[0])
+    s.temp["selected"] = ["a", "a"]
+
+    assert weigh_algo_factory()(s)
+    assert s.temp["weights"] == {"a": 1.0}
+    assert s.temp["selected"] == ["a", "a"]
+
+
+def test_weigh_mean_var_duplicate_singleton_still_enforces_bounds():
+    dates = pd.DatetimeIndex(["2020-01-01"])
+    prices = pd.DataFrame({"a": [100.0]}, index=dates)
+    s = bt.Strategy("s")
+    s.setup(prices)
+    s.update(dates[0])
+    s.temp["selected"] = ["a", "a"]
+
+    with pytest.raises(ValueError, match="Weight bounds must include 1"):
+        algos.WeighMeanVar(lookback=pd.DateOffset(days=10), bounds=(0.2, 0.8))(s)
