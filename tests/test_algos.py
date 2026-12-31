@@ -10086,3 +10086,295 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+def _walk_forward_prices(rows=520, seed=5):
+    dates = pd.bdate_range("2018-01-01", periods=rows)
+    # Drifts that change every 90 days let the choice change.
+    rng = np.random.RandomState(seed)
+    drift = np.repeat(rng.normal(scale=0.002, size=(rows // 90 + 1, 4)), 90, axis=0)[:rows]
+    return pd.DataFrame(100 * np.exp(np.cumsum(drift + rng.normal(scale=0.01, size=(rows, 4)), axis=0)), index=dates, columns=list("abcd"))
+
+
+def _walk_forward_candidates():
+    return {
+        months: [
+            algos.RunMonthly(),
+            algos.SelectAll(),
+            algos.SelectMomentum(2, lookback=pd.DateOffset(months=months)),
+            algos.WeighEqually(),
+            algos.Rebalance(),
+        ]
+        for months in (1, 2, 4)
+    }
+
+
+def _run_walk_forward(data, *args, backtest_args=None, children=None, **kwargs):
+    strategy = bt.Strategy("s", [algos.WalkForward(*args, **kwargs)], children=children)
+    backtest = bt.Backtest(strategy, data, **(backtest_args or {}))
+    backtest.run()
+    return backtest
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+@pytest.mark.parametrize("lag", [0, 3])
+def test_walk_forward_matches_manual_walk_forward(anchored, lag):
+    data = _walk_forward_prices()
+    lookback = pd.DateOffset(months=6)
+    fee = lambda q, p: 5 + abs(q) * 0.01
+
+    actual = _run_walk_forward(
+        data,
+        _walk_forward_candidates(),
+        algos.RunQuarterly(),
+        lookback=lookback,
+        anchored=anchored,
+        lag=pd.DateOffset(days=lag),
+        backtest_args={"commissions": fee},
+    )
+    chosen = actual.strategy.perm["walk_forward"]
+
+    # Quarters that start with less than six months of prices are skipped.
+    dates = [d for prev, d in zip(data.index, data.index[1:]) if d.quarter != prev.quarter and d >= pd.Timestamp("2018-07-01")]
+    assert list(chosen["selected"].index) == dates
+    assert chosen["selected"].nunique() > 1
+
+    class Follow(bt.Algo):
+        """Run the choices recorded below."""
+
+        def __init__(self, choices):
+            super().__init__()
+            self.choices = choices
+            self.label = None
+
+        def __call__(self, target):
+            choice = self.choices.get(target.now, self.label)
+            if choice != self.label:
+                self.label, self.stack = choice, bt.AlgoStack(*_walk_forward_candidates()[choice])
+            return self.label is not None and self.stack(target)
+
+    # Work out every choice from separate backtests, then trade the choices in one backtest.
+    choices = {}
+    for date in dates:
+        end = date - pd.DateOffset(days=lag)
+        window = data.loc[:end] if anchored else data.loc[end - lookback : end]
+        follow = bt.Backtest(bt.Strategy("s", [Follow(dict(choices))]), data.loc[:date], commissions=fee)
+        follow.run()
+        # Choose with the value before trading on the date.
+        capital = follow.strategy.values.iloc[-1]
+        scores = {}
+        for label, candidate in _walk_forward_candidates().items():
+            training = bt.Backtest(bt.Strategy("s", candidate), window, initial_capital=capital, commissions=fee)
+            training.run()
+            scores[label] = training.stats.daily_sharpe
+        assert chosen["scores"].loc[date].to_dict() == pytest.approx(scores, abs=0.02)
+        choices[date] = max(scores, key=scores.get)
+
+    assert chosen["selected"].to_dict() == choices
+    expected = bt.Backtest(bt.Strategy("s", [Follow(choices)]), data, commissions=fee)
+    expected.run()
+    pd.testing.assert_series_equal(actual.strategy.prices, expected.strategy.prices)
+    pd.testing.assert_frame_equal(actual.strategy.positions, expected.strategy.positions)
+
+
+def test_walk_forward_does_not_use_later_prices():
+    data = _walk_forward_prices()
+    changed = data.copy()
+    cutoff = pd.Timestamp("2019-04-01")
+    changed.loc[changed.index > cutoff] = changed.loc[changed.index > cutoff, ::-1].to_numpy()
+
+    first, second = (
+        _run_walk_forward(prices, _walk_forward_candidates(), algos.RunQuarterly(), lookback=pd.DateOffset(months=6)).strategy
+        for prices in (data, changed)
+    )
+
+    pd.testing.assert_series_equal(first.prices[:cutoff], second.prices[:cutoff])
+    assert cutoff in first.perm["walk_forward"]["scores"].index
+    pd.testing.assert_frame_equal(first.perm["walk_forward"]["scores"][:cutoff], second.perm["walk_forward"]["scores"][:cutoff])
+    assert not first.prices.equals(second.prices)
+
+
+def _hold(*tickers):
+    return [algos.RunOnce(), algos.SelectThese(list(tickers)), algos.WeighEqually(), algos.Rebalance()]
+
+
+@pytest.fixture
+def turning_prices():
+    dates = pd.bdate_range("2020-01-01", periods=40)
+    # "up" leads for 20 days, then "down" does.
+    up = np.r_[np.linspace(100, 119, 20), np.linspace(118, 99, 20)]
+    return pd.DataFrame({"up": up, "down": 219 - up}, index=dates)
+
+
+def _every(n):
+    return algos.RunEveryNPeriods(n, offset=n - 1)
+
+
+def test_walk_forward_switches_to_a_fresh_copy(turning_prices):
+    backtest = _run_walk_forward(
+        turning_prices,
+        {("hold", "up"): _hold("up"), ("hold", "down"): _hold("down")},
+        _every(10),
+        lookback=pd.DateOffset(days=9),
+        metric="total_return",
+        min_count=5,
+    )
+
+    chosen = backtest.strategy.perm["walk_forward"]
+    assert chosen["selected"].tolist() == [("hold", "up"), ("hold", "up"), ("hold", "down"), ("hold", "down")]
+    assert chosen["scores"].columns.tolist() == [("hold", "up"), ("hold", "down")]
+    assert chosen["scores"].index.equals(chosen["selected"].index)
+    assert (chosen["scores"].iloc[:2, 0] > 0).all() and (chosen["scores"].iloc[2:, 1] > 0).all()
+    # RunOnce trades once for each new choice, and never again while the choice stays.
+    changes = backtest.strategy.positions.diff().ne(0).any(axis=1)
+    assert changes[changes].index[-1] == chosen["selected"].index[2]
+    assert backtest.strategy.positions.iloc[-1]["up"] == 0
+    assert backtest.strategy.positions.iloc[-1]["down"] > 0
+
+
+def test_walk_forward_waits_for_enough_dates(turning_prices):
+    candidates = {"up": _hold("up")}
+
+    default = _run_walk_forward(turning_prices, candidates, algos.RunDaily(), lookback=pd.DateOffset(days=28))
+    required = bt.ffn.get_num_days_required(pd.DateOffset(days=28))
+    first = default.strategy.perm["walk_forward"]["selected"].index[0]
+    assert len(turning_prices[:first]) == int(np.ceil(required))
+    assert (default.strategy.values[: first - pd.DateOffset(days=1)] == 1000000).all()
+
+    never = _run_walk_forward(turning_prices, candidates, algos.RunDaily(), min_count=100)
+    assert "walk_forward" not in never.strategy.perm
+    assert never.strategy.values.eq(1000000).all()
+
+
+def test_walk_forward_keeps_choice_without_scores(turning_prices):
+    calls = []
+
+    def metric(backtest):
+        assert isinstance(backtest, bt.Backtest) and backtest.has_run
+        calls.append(backtest.data.index[-1])
+        # Two candidates per date: no score, a tie, no score, and a single score.
+        return [None, np.nan, 1, 1.0, pd.NA, np.nan, np.nan, -np.inf][len(calls) - 1]
+
+    backtest = _run_walk_forward(turning_prices, {"up": _hold("up"), "down": _hold("down")}, _every(10), lookback=pd.DateOffset(days=9), metric=metric, min_count=1)
+
+    chosen = backtest.strategy.perm["walk_forward"]
+    assert chosen["selected"].tolist() == [None, "up", "up", "down"]
+    assert calls[::2] == list(chosen["selected"].index)
+
+
+def test_walk_forward_ignores_bankrupt_candidates(turning_prices):
+    data = turning_prices.assign(crash=np.r_[np.full(5, 100.0), np.full(35, 300.0)])
+    short = [algos.RunOnce(), algos.WeighSpecified(crash=-1.0), algos.Rebalance()]
+
+    backtest = _run_walk_forward(data, {"short": short, "up": _hold("up")}, _every(10), lookback=pd.DateOffset(days=20), min_count=5, metric=lambda b: 1)
+
+    chosen = backtest.strategy.perm["walk_forward"]
+    assert np.isnan(chosen["scores"]["short"].iloc[0])
+    assert chosen["selected"].iloc[0] == "up"
+
+
+def test_walk_forward_trains_like_the_target(turning_prices):
+    seen = []
+
+    def metric(backtest):
+        strategy = backtest.strategy
+        seen.append(backtest)
+        assert strategy.get_data("signal").index.equals(backtest.data.index)
+        assert strategy.get_data("limit") == {"x": 1}
+        assert strategy.get_data("other").shape == (1, 1)
+        assert not strategy.integer_positions
+        assert strategy["up"].multiplier == 10
+        assert strategy.fees.sum() == 7
+        assert list(strategy.universe.columns) == ["up"]
+        return 1
+
+    fee = lambda q, p: 7
+    backtest = _run_walk_forward(
+        turning_prices,
+        {"up": [algos.RunOnce(), algos.SelectAll(), algos.WeighEqually(), algos.Rebalance()]},
+        _every(20),
+        lookback=pd.DateOffset(days=20),
+        min_count=5,
+        metric=metric,
+        children=[bt.Security("up", multiplier=10)],
+        backtest_args={
+            "commissions": fee,
+            "integer_positions": False,
+            "initial_capital": 5000.0,
+            "additional_data": {"signal": turning_prices > 100, "limit": {"x": 1}, "other": pd.DataFrame({"x": [1]})},
+        },
+    )
+
+    assert len(seen) == 2
+    assert seen[0].initial_capital == 5000
+    assert seen[1].initial_capital == pytest.approx(backtest.strategy.values.loc[seen[1].dates[-1]])
+    assert backtest.strategy.fees.sum() == 7
+
+
+def test_walk_forward_in_child_strategy(turning_prices):
+    walk = bt.Strategy(
+        "walk",
+        [algos.WalkForward({"up": _hold("up"), "down": _hold("down")}, _every(10), lookback=pd.DateOffset(days=9), metric="total_return", min_count=5)],
+    )
+    parent = bt.Strategy("parent", [algos.RunOnce(), algos.WeighSpecified(walk=1.0), algos.Rebalance()], children=[walk])
+
+    backtest = bt.Backtest(parent, turning_prices)
+    backtest.run()
+
+    alone = bt.Backtest(walk, turning_prices)
+    alone.run()
+    assert backtest.strategy["walk"].perm["walk_forward"]["selected"].tolist() == ["up", "up", "down", "down"]
+    pd.testing.assert_series_equal(backtest.strategy["walk"].prices, alone.strategy.prices, check_names=False)
+    assert "walk_forward" not in walk.perm
+
+
+def test_walk_forward_forwards_new_date_hook(turning_prices):
+    class Hook(bt.Algo):
+        def __init__(self):
+            super().__init__()
+            self.dates = []
+
+        def _on_new_date(self, target):
+            self.dates.append(target.now)
+
+        def __call__(self, target):
+            target.perm["dates"] = self.dates
+            return True
+
+    backtest = _run_walk_forward(turning_prices, {"only": Hook()}, _every(10), min_count=1, metric=lambda b: 1)
+
+    first = backtest.strategy.perm["walk_forward"]["selected"].index[0]
+    assert backtest.strategy.perm["dates"] == list(turning_prices[first:].index[1:])
+
+
+def test_walk_forward_rejects_invalid_arguments():
+    schedule = algos.RunMonthly()
+    with pytest.raises(TypeError, match="dict"):
+        algos.WalkForward([_hold("a")], schedule)
+    with pytest.raises(ValueError, match="empty"):
+        algos.WalkForward({}, schedule)
+    with pytest.raises(TypeError, match="schedule"):
+        algos.WalkForward({"a": _hold("a")}, "monthly")
+
+
+def test_walk_forward_rejects_unknown_metric(turning_prices):
+    with pytest.raises(ValueError, match="'sharp' is not a statistic"):
+        _run_walk_forward(turning_prices, {"up": _hold("up")}, algos.RunDaily(), min_count=5, metric="sharp")
+
+
+def test_walk_forward_rejects_targets_it_cannot_train(turning_prices):
+    walk = algos.WalkForward({"up": _hold("up")}, algos.RunDaily(), min_count=1)
+    child = bt.Strategy("child", _hold("up"))
+
+    with pytest.raises(NotImplementedError, match="fixed income"):
+        bt.Backtest(bt.FixedIncomeStrategy("s", [walk]), turning_prices).run()
+    with pytest.raises(NotImplementedError, match="children"):
+        bt.Backtest(bt.Strategy("s", [walk], children=[child]), turning_prices).run()
+    with pytest.raises(NotImplementedError, match="CostModel"):
+        bt.Backtest(
+            bt.Strategy("s", [walk]),
+            turning_prices,
+            commissions=bt.SqrtCostModel(),
+            volume=turning_prices * 1000,
+            volatility=turning_prices / 1000,
+        ).run()

@@ -111,6 +111,40 @@ per asset. Weekends and holidays without rows do not count toward the lookback.
 If fewer rows are available, it uses that shorter history. The lag remains a
 `DateOffset`; calendar lookbacks keep their existing behavior.
 
+## Walk-forward optimization
+
+{py:class}`WalkForward <bt.algos.WalkForward>` chooses the parameters of a strategy
+again and again, each time from past prices only. Give it one algo stack per set of
+parameters and a schedule. Whenever the schedule fires, it backtests every stack over
+the training window and trades the best one until the next choice:
+
+```python
+def momentum(months):
+    return [
+        bt.algos.RunMonthly(),
+        bt.algos.SelectAll(),
+        bt.algos.SelectMomentum(3, lookback=pd.DateOffset(months=months)),
+        bt.algos.WeighEqually(),
+        bt.algos.Rebalance(),
+    ]
+
+walk_forward = bt.algos.WalkForward(
+    {months: momentum(months) for months in (1, 3, 6, 12)},
+    schedule=bt.algos.RunQuarterly(),
+    lookback=pd.DateOffset(years=2),
+    metric="daily_sharpe",
+)
+test = bt.Backtest(bt.Strategy("walk forward", [walk_forward]), data)
+res = bt.run(test)
+
+# scores of every candidate and the chosen one, by date
+test.strategy.perm["walk_forward"]["scores"]
+test.strategy.perm["walk_forward"]["selected"]
+```
+
+The result is a single out-of-sample backtest. Positions carry over from one choice to
+the next, and switching pays transaction costs.
+
 ## Implementation
 
 In most cases, Algos must preserve some kind of state. In this case, it is
