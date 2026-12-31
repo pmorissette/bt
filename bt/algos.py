@@ -2105,11 +2105,20 @@ class LimitWeights(Algo):
         if len(tw) == 0:
             return True
 
+        limit = _promote_narrow_float(self.limit)
+        if isinstance(tw, pd.Series):
+            if isinstance(tw.dtype, pd.Float32Dtype) or (isinstance(tw.dtype, np.dtype) and tw.dtype.type in (np.float16, np.float32)):
+                tw = tw.astype(float)
+        elif isinstance(tw, dict) and any(
+            (type(v) in (np.float16, np.float32)) or (type(v) is np.ndarray and v.ndim == 0 and v.dtype.type in (np.float16, np.float32)) for v in tw.values()
+        ):
+            tw = {k: _promote_narrow_float(v) for k, v in tw.items()}
+
         # if the limit < equal weight then set weights to 0
-        if self.limit < 1.0 / len(tw):
+        if limit < 1.0 / len(tw):
             tw = {}
         else:
-            tw = bt.ffn.limit_weights(tw, self.limit)
+            tw = bt.ffn.limit_weights(tw, limit)
         target.temp["weights"] = tw
 
         return True

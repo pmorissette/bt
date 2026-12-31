@@ -10086,3 +10086,69 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "weights, limit, expected",
+    [
+        # Exact binary-fraction narrow-float weights with a Python float limit (previously RecursionError / cap violation).
+        ({"a": np.float16(0.75), "b": np.float16(0.25)}, 0.6, {"a": 0.6, "b": 0.4}),
+        ({"a": np.float32(0.75), "b": np.float32(0.25)}, 0.6, {"a": 0.6, "b": 0.4}),
+        (pd.Series({"a": np.float16(0.75), "b": np.float16(0.25)}), 0.6, {"a": 0.6, "b": 0.4}),
+        (pd.Series({"a": np.float32(0.75), "b": np.float32(0.25)}), 0.6, {"a": 0.6, "b": 0.4}),
+        (pd.Series({"a": 0.75, "b": 0.25}, dtype="Float32"), 0.6, {"a": 0.6, "b": 0.4}),
+        (pd.Series({"a": 0.5, "b": 0.375, "c": 0.125}, dtype="Float32"), 0.4, {"a": 0.4, "b": 0.4, "c": 0.2}),
+        # Non-dyadic float16 weights matching float64 promotion (previously RecursionError).
+        ({"a": np.float16(0.8), "b": np.float16(0.2)}, 0.6, {"a": 0.6, "b": float(np.float16(0.8)) + float(np.float16(0.2)) - 0.6}),
+        # Mixed narrow-float weights and narrow-float limit (previously raised TypeError).
+        ({"a": np.float16(0.75), "b": np.float16(0.25)}, np.float32(0.6), {"a": float(np.float32(0.6)), "b": 1.0 - float(np.float32(0.6))}),
+        # Narrow-float scalar / 0-d array limit matches its exact float64 value on float64 weights.
+        ({"a": 0.8, "b": 0.2}, np.float16(0.6), {"a": float(np.float16(0.6)), "b": 1.0 - float(np.float16(0.6))}),
+        ({"a": 0.8, "b": 0.2}, np.float32(0.6), {"a": float(np.float32(0.6)), "b": 1.0 - float(np.float32(0.6))}),
+        (pd.Series({"a": 0.8, "b": 0.2}), np.array(0.6, dtype=np.float32), {"a": float(np.float32(0.6)), "b": 1.0 - float(np.float32(0.6))}),
+    ],
+)
+def test_limit_weights_narrow_float_weights_and_limits(weights, limit, expected):
+    s = bt.Strategy("s")
+    dates = pd.date_range("2020-01-01", periods=2)
+    s.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    s.temp["weights"] = weights
+
+    algo = algos.LimitWeights(limit)
+    assert algo(s)
+    out = s.temp["weights"]
+    assert out.to_dict() == pytest.approx(expected, abs=1e-12)
+    limit_f64 = float(limit[()]) if isinstance(limit, np.ndarray) else float(limit)
+    for k in expected:
+        assert out[k] <= limit_f64 + 1e-15
+
+
+def test_limit_weights_narrow_float_limit_below_equal_weight_clears_weights():
+    s = bt.Strategy("s")
+    dates = pd.date_range("2020-01-01", periods=2)
+    s.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    s.temp["weights"] = {"a": np.float32(0.8), "b": np.float32(0.2)}
+
+    assert algos.LimitWeights(np.float16(0.4))(s)
+    assert s.temp["weights"] == {}
+
+
+def test_limit_weights_narrow_float_backtest_matches_float64():
+    dates = pd.bdate_range("2020-01-01", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 105.0, 102.0], "b": [50.0, 49.0, 51.0]}, index=dates)
+
+    class NarrowWeights(bt.Algo):
+        def __call__(self, target):
+            target.temp["weights"] = {"a": np.float32(0.75), "b": np.float32(0.25)}
+            return True
+
+    s_narrow = bt.Strategy("s_narrow", [NarrowWeights(), algos.LimitWeights(0.6), algos.Rebalance()])
+    s_wide = bt.Strategy("s_wide", [algos.WeighSpecified(a=0.75, b=0.25), algos.LimitWeights(0.6), algos.Rebalance()])
+    bt_narrow = bt.Backtest(s_narrow, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_narrow.run()
+    bt_wide = bt.Backtest(s_wide, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_wide.run()
+
+    pd.testing.assert_series_equal(bt_narrow.strategy.values, bt_wide.strategy.values)
+    assert bt_narrow.strategy.positions.loc[dates[0], "a"] * 100.0 / 100_000.0 == pytest.approx(0.6)
+    assert bt_narrow.strategy.positions.loc[dates[0], "b"] * 50.0 / 100_000.0 == pytest.approx(0.4)
