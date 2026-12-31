@@ -2115,16 +2115,20 @@ class LimitWeights(Algo):
         return True
 
 
-def _estimate_covariance(algo, returns, *, standard_columns=None):
+def _estimate_covariance(algo, returns, *, standard_columns=None, allow_empty=False):
     """Return the covariance and selected method using shared sampling policy."""
     # Keep branch-local selector reads observable to Algo subclasses.
     if algo.covar_method == "ledoit-wolf":
         covar_method = "ledoit-wolf"
-        covar = pd.DataFrame(
-            sklearn.covariance.ledoit_wolf(returns.dropna())[0],
-            index=returns.columns,
-            columns=returns.columns,
-        )
+        clean = returns.dropna()
+        if clean.empty and allow_empty:
+            covar = pd.DataFrame(np.nan, index=returns.columns, columns=returns.columns)
+        else:
+            covar = pd.DataFrame(
+                sklearn.covariance.ledoit_wolf(clean)[0],
+                index=returns.columns,
+                columns=returns.columns,
+            )
     elif algo.covar_method == "standard":
         covar_method = "standard"
         if standard_columns is not None:
@@ -2348,7 +2352,7 @@ class PTE_Rebalance(Algo):
         # price history is too short to estimate its covariance.
         active_columns = weights.index[weights != 0]
         standard_columns = active_columns if 0 < len(active_columns) < len(weights) else None
-        covar, _ = _estimate_covariance(self, returns, standard_columns=standard_columns)
+        covar, _ = _estimate_covariance(self, returns, standard_columns=standard_columns, allow_empty=True)
         if standard_columns is not None and covar.index.equals(standard_columns):
             weights = weights.loc[standard_columns]
 
@@ -2358,8 +2362,6 @@ class PTE_Rebalance(Algo):
             return False
         # vol is too high
         return PTE_vol > self.PTE_volatility_cap
-
-        return True
 
 
 class CapitalFlow(Algo):

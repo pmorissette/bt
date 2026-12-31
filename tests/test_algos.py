@@ -10086,3 +10086,79 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["empty_window_initial_holding", "weekend_gap", "all_nan_active_column"],
+)
+def test_pte_rebalance_ledoit_wolf_returns_false_on_empty_lookback_window(scenario):
+    if scenario == "empty_window_initial_holding":
+        dates = pd.bdate_range("2020-01-02", periods=4)
+        prices = pd.DataFrame({"a": [100.0, 102.0, 104.0, 101.0], "b": [50.0, 51.0, 49.0, 52.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 4, "b": [0.5] * 4}, index=dates)
+        lookback = pd.DateOffset(days=5)
+        lag = pd.DateOffset(days=1)
+
+        class SeedAndCheck(bt.Algo):
+            def __call__(self, target):
+                if target.now == dates[0]:
+                    target.allocate(5000.0, child="a")
+                return True
+
+        stack = [
+            SeedAndCheck(),
+            algos.SelectAll(),
+            algos.WeighTarget(target_weights),
+            algos.PTE_Rebalance(0.01, target_weights, lookback=lookback, lag=lag, covar_method="ledoit-wolf"),
+            algos.Rebalance(),
+        ]
+        strategy = bt.Strategy("s", stack)
+        backtest = bt.Backtest(strategy, prices, initial_capital=10_000.0, integer_positions=False)
+        backtest.run()
+        assert backtest.strategy.positions.loc[dates[0], "a"] == pytest.approx(50.0)
+        assert backtest.strategy.positions.loc[dates[0], "b"] == 0.0
+
+        # Directly verify day-0 empty window returns False instead of raising ValueError.
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[0])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[0])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=lookback, lag=lag, covar_method="ledoit-wolf")
+        assert not algo(s)
+    elif scenario == "weekend_gap":
+        # Friday followed by Monday: lag=1d, lookback=3d sees only Friday on Monday (0 returns -> empty window).
+        dates = pd.DatetimeIndex(["2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"])
+        prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 108.0, 102.0], "b": [50.0, 48.0, 52.0, 49.0, 53.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 5, "b": [0.5] * 5}, index=dates)
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[0])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[0])
+        s.update(dates[1])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=1), covar_method="ledoit-wolf")
+        assert not algo(s)
+        # Once >=2 returns exist in the window (Thursday lag=1d sees Mon->Tue and Tue->Wed), PTE triggers.
+        s.update(dates[2])
+        s.update(dates[3])
+        s.update(dates[4])
+        assert algo(s)
+    else:
+        dates = pd.bdate_range("2020-01-01", periods=5)
+        prices = pd.DataFrame({"a": [100.0, 102.0, 101.0, 105.0, 103.0], "b": [np.nan, np.nan, np.nan, np.nan, 50.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 5, "b": [0.5] * 5}, index=dates)
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[3])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[3])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=0), covar_method="ledoit-wolf")
+        assert not algo(s)
+        # Confirm standard covariance matches ledoit-wolf and returns False on the same window.
+        std_algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=0), covar_method="standard")
+        assert not std_algo(s)
