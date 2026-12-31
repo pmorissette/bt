@@ -10086,3 +10086,421 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "weigh_algo_factory",
+    [
+        lambda: algos.WeighInvVol(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighERC(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighMeanVar(lookback=pd.DateOffset(days=10)),
+    ],
+    ids=["WeighInvVol", "WeighERC", "WeighMeanVar"],
+)
+def test_risk_weight_algos_deduplicate_selected_without_mutating_input(weigh_algo_factory):
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 102.0, 101.0, 104.0, 103.0, 106.0],
+            "b": [50.0, 48.0, 49.5, 47.0, 48.5, 46.0],
+        },
+        index=dates,
+    )
+    dup_selected = ["b", "a", "b"]
+    unique_selected = list(dict.fromkeys(dup_selected))
+
+    s_dup = bt.Strategy("s_dup")
+    s_dup.setup(prices)
+    s_dup.update(dates[-1])
+    s_dup.temp["selected"] = dup_selected
+
+    s_uniq = bt.Strategy("s_uniq")
+    s_uniq.setup(prices)
+    s_uniq.update(dates[-1])
+    s_uniq.temp["selected"] = unique_selected
+
+    assert weigh_algo_factory()(s_dup)
+    assert weigh_algo_factory()(s_uniq)
+
+    assert dup_selected == ["b", "a", "b"]
+    assert list(s_dup.temp["weights"].index) == ["b", "a"]
+    assert s_dup.temp["weights"].to_dict() == pytest.approx(s_uniq.temp["weights"].to_dict(), abs=1e-12)
+    assert s_dup.temp["weights"].sum() == pytest.approx(1.0, abs=1e-12)
+
+
+def test_weigh_inv_vol_duplicate_selected_does_not_trade_wrong_direction_in_backtest():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 102.0, 103.0, 104.0],
+            "b": [100.0, 90.0, 110.0, 92.0, 115.0],
+        },
+        index=dates,
+    )
+
+    class SeedAndDuplicateSelect(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[1]:
+                # Put 'a' below its distinct target but above its duplicate-adjusted target.
+                target.allocate(60_000.0, child="a")
+                return False
+            if target.now != dates[-1]:
+                return False
+            target.temp["selected"] = ["a", "a", "b"]
+            return True
+
+    s_dup = bt.Strategy("s_dup", [SeedAndDuplicateSelect(), algos.WeighInvVol(lookback=pd.DateOffset(days=10)), algos.Rebalance()])
+    bt_dup = bt.Backtest(s_dup, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_dup.run()
+
+    class SeedAndUniqueSelect(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[1]:
+                target.allocate(60_000.0, child="a")
+                return False
+            if target.now != dates[-1]:
+                return False
+            target.temp["selected"] = ["a", "b"]
+            return True
+
+    s_uniq = bt.Strategy("s_uniq", [SeedAndUniqueSelect(), algos.WeighInvVol(lookback=pd.DateOffset(days=10)), algos.Rebalance()])
+    bt_uniq = bt.Backtest(s_uniq, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_uniq.run()
+
+    pd.testing.assert_frame_equal(bt_dup.strategy.positions, bt_uniq.strategy.positions)
+    pd.testing.assert_series_equal(bt_dup.strategy.values, bt_uniq.strategy.values)
+    # The duplicate used to make the strategy sell instead of buy.
+    pos_before = bt_uniq.strategy.positions.loc[dates[1], "a"]
+    assert bt_dup.strategy.positions.loc[dates[-1], "a"] > pos_before
+
+
+@pytest.mark.parametrize(
+    "weigh_algo_factory",
+    [
+        lambda: algos.WeighInvVol(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighERC(lookback=pd.DateOffset(days=10)),
+        lambda: algos.WeighMeanVar(lookback=pd.DateOffset(days=10)),
+    ],
+    ids=["WeighInvVol", "WeighERC", "WeighMeanVar"],
+)
+def test_risk_weight_algos_duplicate_singleton_selected_returns_full_weight(weigh_algo_factory):
+    dates = pd.DatetimeIndex(["2020-01-01"])
+    prices = pd.DataFrame({"a": [100.0]}, index=dates)
+    s = bt.Strategy("s")
+    s.setup(prices)
+    s.update(dates[0])
+    s.temp["selected"] = ["a", "a"]
+
+    assert weigh_algo_factory()(s)
+    assert s.temp["weights"] == {"a": 1.0}
+    assert s.temp["selected"] == ["a", "a"]
+
+
+def test_weigh_mean_var_duplicate_singleton_still_enforces_bounds():
+    dates = pd.DatetimeIndex(["2020-01-01"])
+    prices = pd.DataFrame({"a": [100.0]}, index=dates)
+    s = bt.Strategy("s")
+    s.setup(prices)
+    s.update(dates[0])
+    s.temp["selected"] = ["a", "a"]
+
+    with pytest.raises(ValueError, match="Weight bounds must include 1"):
+        algos.WeighMeanVar(lookback=pd.DateOffset(days=10), bounds=(0.2, 0.8))(s)
+
+
+@pytest.mark.parametrize("weigh", [algos.WeighInvVol, algos.WeighERC, algos.WeighMeanVar])
+@pytest.mark.parametrize("mask", [[True, False, True], [True, True, True]])
+def test_risk_weight_algos_accept_boolean_column_masks(weigh, mask):
+    dates = pd.date_range("2020-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100, 102, 101, 104, 106], "b": [100, 99, 103, 101, 102], "c": [100, 104, 105, 99, 103]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+    expected = prices.columns[mask].tolist()
+    for selection in (mask, pd.Series(mask, index=prices.columns).iloc[::-1]):
+        strategy.temp["selected"] = selection
+        assert weigh()(strategy)
+        assert strategy.temp["weights"].index.tolist() == expected
+        assert strategy.temp["weights"].sum() == pytest.approx(1.0)
+
+
+def test_weigh_erc_combines_explicit_weights_for_duplicate_labels():
+    dates = pd.date_range("2020-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100, 102, 101, 104, 106], "b": [100, 99, 103, 101, 102]}, index=dates)
+    strategy = bt.Strategy("s")
+    strategy.setup(prices)
+    strategy.update(dates[-1])
+    strategy.temp["selected"] = ["b", "a", "b"]
+    assert algos.WeighERC(initial_weights=[0.2, 0.3, 0.5], risk_weights=[0.2, 0.3, 0.5])(strategy)
+    weights = strategy.temp["weights"]
+
+    assert algos.WeighERC(initial_weights=[0.7, 0.3], risk_weights=[0.7, 0.3])(strategy)
+    assert list(weights.index) == ["b", "a"]
+    pd.testing.assert_series_equal(weights, strategy.temp["weights"])
+
+
+def test_weigh_erc_duplicate_singleton_rejects_zero_risk_target():
+    strategy = bt.Strategy("s")
+    strategy.temp["selected"] = ["a", "a"]
+    with pytest.raises(ValueError, match="risk_weights must be finite and nonnegative with a positive total"):
+        algos.WeighERC(risk_weights=[0, 0])(strategy)
+
+
+@pytest.mark.parametrize(
+    "weights, limit",
+    [
+        # Exact binary-fraction narrow-float weights with a Python float limit (previously RecursionError / cap violation).
+        ({"a": np.float16(0.75), "b": np.float16(0.25)}, 0.6),
+        ({"a": np.float32(0.75), "b": np.float32(0.25)}, 0.6),
+        (pd.Series({"a": np.float16(0.75), "b": np.float16(0.25)}), 0.6),
+        (pd.Series({"a": np.float32(0.75), "b": np.float32(0.25)}), 0.6),
+        (pd.Series({"a": 0.75, "b": 0.25}, dtype="Float32"), 0.6),
+        (pd.Series({"a": 0.5, "b": 0.375, "c": 0.125}, dtype="Float32"), 0.4),
+        # Non-dyadic float16 weights matching float64 promotion (previously RecursionError).
+        ({"a": np.float16(0.8), "b": np.float16(0.2)}, 0.6),
+        # Mixed narrow-float weights and narrow-float limit (previously raised TypeError).
+        ({"a": np.float16(0.75), "b": np.float16(0.25)}, np.float32(0.6)),
+        # Narrow-float scalar / 0-d array limit matches its exact float64 value on float64 weights.
+        ({"a": 0.8, "b": 0.2}, np.float16(0.6)),
+        ({"a": 0.8, "b": 0.2}, np.float32(0.6)),
+        (pd.Series({"a": 0.8, "b": 0.2}), np.array(0.6, dtype=np.float32)),
+    ],
+)
+def test_limit_weights_narrow_float_weights_and_limits(weights, limit):
+    s = bt.Strategy("s")
+    dates = pd.date_range("2020-01-01", periods=2)
+    s.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    s.temp["weights"] = weights
+
+    algo = algos.LimitWeights(limit)
+    assert algo(s)
+    out = s.temp["weights"]
+    limit_f64 = float(limit[()]) if isinstance(limit, np.ndarray) else float(limit)
+    reference = bt.ffn.limit_weights(pd.Series({k: float(v) for k, v in weights.items()}, dtype=float), limit_f64)
+    assert out.to_dict() == pytest.approx(reference.to_dict(), abs=1e-12)
+    for k in weights.keys():
+        assert float(out[k]) <= limit_f64 + 1e-15
+
+
+def test_limit_weights_promotes_object_series_with_narrow_values():
+    weights = pd.Series([np.float16(0.6), np.float16(0.4)], index=["a", "b"], dtype=object)
+    strategy = bt.Strategy("s")
+    strategy.temp["weights"] = weights
+
+    assert algos.LimitWeights(0.6)(strategy)
+    out = strategy.temp["weights"]
+    assert float(out["a"]) <= 0.6
+    pd.testing.assert_series_equal(out, bt.ffn.limit_weights(weights.astype(float), 0.6))
+
+
+def test_limit_weights_narrow_float_limit_below_equal_weight_clears_weights():
+    s = bt.Strategy("s")
+    dates = pd.date_range("2020-01-01", periods=2)
+    s.setup(pd.DataFrame({"a": 100.0, "b": 100.0}, index=dates))
+    s.temp["weights"] = {"a": np.float32(0.8), "b": np.float32(0.2)}
+
+    assert algos.LimitWeights(np.float16(0.4))(s)
+    assert s.temp["weights"] == {}
+
+
+def test_limit_weights_narrow_float_backtest_matches_float64():
+    dates = pd.bdate_range("2020-01-01", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 105.0, 102.0], "b": [50.0, 49.0, 51.0]}, index=dates)
+
+    class NarrowWeights(bt.Algo):
+        def __call__(self, target):
+            target.temp["weights"] = {"a": np.float32(0.75), "b": np.float32(0.25)}
+            return True
+
+    s_narrow = bt.Strategy("s_narrow", [NarrowWeights(), algos.LimitWeights(0.6), algos.Rebalance()])
+    s_wide = bt.Strategy("s_wide", [algos.WeighSpecified(a=0.75, b=0.25), algos.LimitWeights(0.6), algos.Rebalance()])
+    bt_narrow = bt.Backtest(s_narrow, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_narrow.run()
+    bt_wide = bt.Backtest(s_wide, prices, initial_capital=100_000.0, integer_positions=False)
+    bt_wide.run()
+
+    pd.testing.assert_series_equal(bt_narrow.strategy.values, bt_wide.strategy.values)
+    assert bt_narrow.strategy.positions.loc[dates[0], "a"] * 100.0 / 100_000.0 == pytest.approx(0.6)
+    assert bt_narrow.strategy.positions.loc[dates[0], "b"] * 50.0 / 100_000.0 == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize("cash_value", [1.0, 1, np.float32(1.0), np.float16(1.0), np.array(1.0, dtype=np.float32)])
+def test_rebalance_over_time_full_cash_does_not_reinvest_on_later_bars(cash_value):
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame({"a": [100.0, 102.0, 104.0, 103.0, 106.0, 108.0], "b": [50.0, 49.0, 51.0, 50.0, 52.0, 54.0]}, index=dates)
+
+    class FullCashOnDay1(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+            elif target.now == dates[1]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+                target.temp["cash"] = cash_value
+            return True
+
+    strategy = bt.Strategy("s", [FullCashOnDay1(), algos.RebalanceOverTime(n=3)])
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    # Day 0 opens both positions; Day 1's full-cash reserve closes them immediately.
+    assert backtest.strategy.positions.loc[dates[0], "a"] > 0.0
+    assert backtest.strategy.positions.loc[dates[0], "b"] > 0.0
+    assert (backtest.strategy.positions.loc[dates[1:]] == 0.0).all().all()
+    assert backtest.strategy.cash.loc[dates[1]] == pytest.approx(backtest.strategy.values.loc[dates[1]])
+    assert backtest.strategy.cash.loc[dates[-1]] == pytest.approx(backtest.strategy.values.loc[dates[-1]])
+
+
+def test_rebalance_over_time_full_cash_cancels_in_progress_phase():
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame({"a": [100.0, 101.0, 102.0, 103.0, 104.0, 105.0], "b": [50.0, 50.0, 51.0, 52.0, 51.0, 53.0]}, index=dates)
+
+    class CancelMidPhase(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+            elif target.now == dates[1]:
+                # Risk-off full cash arrives without new target weights.
+                target.temp["cash"] = 1.0
+            return True
+
+    strategy = bt.Strategy("s", [CancelMidPhase(), algos.RebalanceOverTime(n=4)])
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    assert backtest.strategy.positions.loc[dates[0], "a"] > 0.0
+    assert (backtest.strategy.positions.loc[dates[1:]] == 0.0).all().all()
+    assert backtest.strategy.cash.loc[dates[1]] == pytest.approx(backtest.strategy.values.loc[dates[1]])
+    assert backtest.strategy.cash.loc[dates[-1]] == pytest.approx(backtest.strategy.values.loc[dates[-1]])
+
+
+def test_rebalance_over_time_full_cash_preserves_untradable_and_fi_behavior():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 101.0, 102.0, 103.0, 104.0], "b": [50.0, 51.0, 50.0, 52.0, 53.0]}, index=dates)
+    tradable = pd.DataFrame({"a": [False, True, True, True, True], "b": [True, True, True, True, True]}, index=dates)
+
+    class DirectA(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.allocate(50_000.0, child="a")
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+                target.temp["cash"] = 1.0
+            return True
+
+    class HoldUntradableWhenWeighted(algos.HoldUntradable):
+        def __call__(self, target):
+            if "weights" not in target.temp:
+                return True
+            return super().__call__(target)
+
+    strategy = bt.Strategy(
+        "s",
+        [DirectA(), HoldUntradableWhenWeighted(tradable), algos.RebalanceOverTime(n=3)],
+        children=["a", "b"],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    # 'a' was untradable on Day 0 so it stayed held; Day 1 must not buy back 'b' or add to 'a'.
+    positions = backtest.strategy.positions.reindex(columns=["a", "b"], fill_value=0.0)
+    pos_a_day0 = positions.loc[dates[0], "a"]
+    assert pos_a_day0 > 0.0
+    assert positions.loc[dates[0], "b"] == 0.0
+    pd.testing.assert_series_equal(positions.loc[dates[1]], pd.Series({"a": pos_a_day0, "b": 0.0}, name=dates[1]))
+    assert positions.loc[dates[2:], "b"].eq(0.0).all()
+
+    # Fixed-income strategies ignore temp['cash'], so phased notional rebalancing continues.
+    notional = pd.Series(1000.0, index=dates)
+
+    class FIWithCashKey(bt.Algo):
+        def __call__(self, target):
+            bt.algos.SetNotional("notional")(target)
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 1.0}
+                target.temp["cash"] = 1.0
+            return True
+
+    fi_strategy = bt.FixedIncomeStrategy(
+        "fi",
+        [FIWithCashKey(), algos.RebalanceOverTime(n=2)],
+        children=[bt.FixedIncomeSecurity("a")],
+    )
+    fi_backtest = bt.Backtest(fi_strategy, prices, additional_data={"notional": notional})
+    fi_backtest.run()
+    assert fi_backtest.strategy.positions.loc[dates[0], "a"] == pytest.approx(500.0)
+    assert fi_backtest.strategy.positions.loc[dates[1], "a"] == pytest.approx(1000.0)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["empty_window_initial_holding", "weekend_gap", "all_nan_active_column"],
+)
+def test_pte_rebalance_ledoit_wolf_returns_false_on_empty_lookback_window(scenario):
+    if scenario == "empty_window_initial_holding":
+        dates = pd.bdate_range("2020-01-02", periods=4)
+        prices = pd.DataFrame({"a": [100.0, 102.0, 104.0, 101.0], "b": [50.0, 51.0, 49.0, 52.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 4, "b": [0.5] * 4}, index=dates)
+        lookback = pd.DateOffset(days=5)
+        lag = pd.DateOffset(days=1)
+
+        class SeedAndCheck(bt.Algo):
+            def __call__(self, target):
+                if target.now == dates[0]:
+                    target.allocate(5000.0, child="a")
+                return True
+
+        stack = [
+            SeedAndCheck(),
+            algos.SelectAll(),
+            algos.WeighTarget(target_weights),
+            algos.PTE_Rebalance(0.01, target_weights, lookback=lookback, lag=lag, covar_method="ledoit-wolf"),
+            algos.Rebalance(),
+        ]
+        strategy = bt.Strategy("s", stack)
+        backtest = bt.Backtest(strategy, prices, initial_capital=10_000.0, integer_positions=False)
+        backtest.run()
+        assert backtest.strategy.positions.loc[dates[0], "a"] == pytest.approx(50.0)
+        assert backtest.strategy.positions.loc[dates[0], "b"] == 0.0
+
+        # Directly verify day-0 empty window returns False instead of raising ValueError.
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[0])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[0])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=lookback, lag=lag, covar_method="ledoit-wolf")
+        assert not algo(s)
+    elif scenario == "weekend_gap":
+        # Friday followed by Monday: lag=1d, lookback=3d sees only Friday on Monday (0 returns -> empty window).
+        dates = pd.DatetimeIndex(["2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"])
+        prices = pd.DataFrame({"a": [100.0, 110.0, 99.0, 108.0, 102.0], "b": [50.0, 48.0, 52.0, 49.0, 53.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 5, "b": [0.5] * 5}, index=dates)
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[0])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[0])
+        s.update(dates[1])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=1), covar_method="ledoit-wolf")
+        assert not algo(s)
+        # Once >=2 returns exist in the window (Thursday lag=1d sees Mon->Tue and Tue->Wed), PTE triggers.
+        s.update(dates[2])
+        s.update(dates[3])
+        s.update(dates[4])
+        assert algo(s)
+    else:
+        dates = pd.bdate_range("2020-01-01", periods=5)
+        prices = pd.DataFrame({"a": [100.0, 102.0, 101.0, 105.0, 103.0], "b": [np.nan, np.nan, np.nan, np.nan, 50.0]}, index=dates)
+        target_weights = pd.DataFrame({"a": [0.5] * 5, "b": [0.5] * 5}, index=dates)
+        s = bt.Strategy("s")
+        s.setup(prices)
+        s.update(dates[3])
+        s.adjust(10_000.0)
+        s.allocate(5000.0, child="a")
+        s.update(dates[3])
+        algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=0), covar_method="ledoit-wolf")
+        assert not algo(s)
+        # Confirm standard covariance matches ledoit-wolf and returns False on the same window.
+        std_algo = algos.PTE_Rebalance(0.01, target_weights, lookback=pd.DateOffset(days=3), lag=pd.DateOffset(days=0), covar_method="standard")
+        assert not std_algo(s)
