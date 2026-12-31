@@ -845,7 +845,9 @@ class Result(ffn.GroupStats):
         :param filter: (list, str) filter columns for specific columns. Filter
                 is simply passed as is to DataFrame[filter], so use something
                 that makes sense with a DataFrame.
-        :return: (pd.DataFrame) DataFrame of weights
+        :return: (pd.DataFrame or pd.Series) Weights for the selected backtest.
+                A single column name returns a Series. A list of column names
+                or no filter returns a DataFrame.
         """
 
         key = self._get_backtest(backtest)
@@ -885,7 +887,9 @@ class Result(ffn.GroupStats):
         :param filter: (list, str) filter columns for specific columns. Filter
                 is simply passed as is to DataFrame[filter], so use something
                 that makes sense with a DataFrame.
-        :return: (pd.DataFrame) DataFrame of security weights
+        :return: (pd.DataFrame or pd.Series) Security weights for the selected backtest.
+                A single column name returns a Series. A list of column names
+                or no filter returns a DataFrame.
         """
 
         key = self._get_backtest(backtest)
