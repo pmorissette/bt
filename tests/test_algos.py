@@ -10086,3 +10086,109 @@ def test_TargetVol_numpy_scalar_target(target, weights):
         assert algos.TargetVol(value)(strategy)
         results.append(strategy.temp["weights"])
     assert results[0] == pytest.approx(results[1], rel=1e-12)
+
+
+@pytest.mark.parametrize("cash_value", [1.0, 1, np.float32(1.0), np.float16(1.0), np.array(1.0, dtype=np.float32)])
+def test_rebalance_over_time_full_cash_does_not_reinvest_on_later_bars(cash_value):
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame({"a": [100.0, 102.0, 104.0, 103.0, 106.0, 108.0], "b": [50.0, 49.0, 51.0, 50.0, 52.0, 54.0]}, index=dates)
+
+    class FullCashOnDay1(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+            elif target.now == dates[1]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+                target.temp["cash"] = cash_value
+            return True
+
+    strategy = bt.Strategy("s", [FullCashOnDay1(), algos.RebalanceOverTime(n=3)])
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    # Day 0 opens both positions; Day 1's full-cash reserve closes them immediately.
+    assert backtest.strategy.positions.loc[dates[0], "a"] > 0.0
+    assert backtest.strategy.positions.loc[dates[0], "b"] > 0.0
+    assert (backtest.strategy.positions.loc[dates[1:]] == 0.0).all().all()
+    assert backtest.strategy.cash.loc[dates[1]] == pytest.approx(backtest.strategy.values.loc[dates[1]])
+    assert backtest.strategy.cash.loc[dates[-1]] == pytest.approx(backtest.strategy.values.loc[dates[-1]])
+
+
+def test_rebalance_over_time_full_cash_cancels_in_progress_phase():
+    dates = pd.bdate_range("2020-01-01", periods=6)
+    prices = pd.DataFrame({"a": [100.0, 101.0, 102.0, 103.0, 104.0, 105.0], "b": [50.0, 50.0, 51.0, 52.0, 51.0, 53.0]}, index=dates)
+
+    class CancelMidPhase(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+            elif target.now == dates[1]:
+                # Risk-off full cash arrives without new target weights.
+                target.temp["cash"] = 1.0
+            return True
+
+    strategy = bt.Strategy("s", [CancelMidPhase(), algos.RebalanceOverTime(n=4)])
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    assert backtest.strategy.positions.loc[dates[0], "a"] > 0.0
+    assert (backtest.strategy.positions.loc[dates[1:]] == 0.0).all().all()
+    assert backtest.strategy.cash.loc[dates[1]] == pytest.approx(backtest.strategy.values.loc[dates[1]])
+    assert backtest.strategy.cash.loc[dates[-1]] == pytest.approx(backtest.strategy.values.loc[dates[-1]])
+
+
+def test_rebalance_over_time_full_cash_preserves_untradable_and_fi_behavior():
+    dates = pd.bdate_range("2020-01-01", periods=5)
+    prices = pd.DataFrame({"a": [100.0, 101.0, 102.0, 103.0, 104.0], "b": [50.0, 51.0, 50.0, 52.0, 53.0]}, index=dates)
+    tradable = pd.DataFrame({"a": [False, True, True, True, True], "b": [True, True, True, True, True]}, index=dates)
+
+    class DirectA(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.allocate(50_000.0, child="a")
+                target.temp["weights"] = {"a": 0.5, "b": 0.5}
+                target.temp["cash"] = 1.0
+            return True
+
+    class HoldUntradableWhenWeighted(algos.HoldUntradable):
+        def __call__(self, target):
+            if "weights" not in target.temp:
+                return True
+            return super().__call__(target)
+
+    strategy = bt.Strategy(
+        "s",
+        [DirectA(), HoldUntradableWhenWeighted(tradable), algos.RebalanceOverTime(n=3)],
+        children=["a", "b"],
+    )
+    backtest = bt.Backtest(strategy, prices, initial_capital=100_000.0, integer_positions=False)
+    backtest.run()
+
+    # 'a' was untradable on Day 0 so it stayed held; Day 1 must not buy back 'b' or add to 'a'.
+    positions = backtest.strategy.positions.reindex(columns=["a", "b"], fill_value=0.0)
+    pos_a_day0 = positions.loc[dates[0], "a"]
+    assert pos_a_day0 > 0.0
+    assert positions.loc[dates[0], "b"] == 0.0
+    pd.testing.assert_series_equal(positions.loc[dates[1]], pd.Series({"a": pos_a_day0, "b": 0.0}, name=dates[1]))
+    assert positions.loc[dates[2:], "b"].eq(0.0).all()
+
+    # Fixed-income strategies ignore temp['cash'], so phased notional rebalancing continues.
+    notional = pd.Series(1000.0, index=dates)
+
+    class FIWithCashKey(bt.Algo):
+        def __call__(self, target):
+            bt.algos.SetNotional("notional")(target)
+            if target.now == dates[0]:
+                target.temp["weights"] = {"a": 1.0}
+                target.temp["cash"] = 1.0
+            return True
+
+    fi_strategy = bt.FixedIncomeStrategy(
+        "fi",
+        [FIWithCashKey(), algos.RebalanceOverTime(n=2)],
+        children=[bt.FixedIncomeSecurity("a")],
+    )
+    fi_backtest = bt.Backtest(fi_strategy, prices, additional_data={"notional": notional})
+    fi_backtest.run()
+    assert fi_backtest.strategy.positions.loc[dates[0], "a"] == pytest.approx(500.0)
+    assert fi_backtest.strategy.positions.loc[dates[1], "a"] == pytest.approx(1000.0)

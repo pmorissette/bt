@@ -2901,12 +2901,14 @@ class RebalanceOverTime(Algo):
         # if _weights are not None, we have some work to do
         if self._weights is not None:
             # Normalize NAV weights to the investable-slice units Rebalance expects.
+            full_cash = False
             scale = 1.0
             if "cash" in target.temp and not target.fixed_income:
                 scale -= _promote_narrow_float(target.temp["cash"])
                 # Full cash delegates to Rebalance's immediate close without division.
                 if scale == 0.0:
                     scale = 1.0
+                    full_cash = True
             # FI current weights use today's total, not the requested notional base.
             # A NumPy float64 numerator prevents low-precision bases from downcasting it.
             notional_base = target.temp.get("notional_value", 0.0) if target.fixed_income else 0.0
@@ -2936,12 +2938,17 @@ class RebalanceOverTime(Algo):
             target.temp["weights"] = tgt
             self._rb(target)
 
-            # dec _days_left. If 0, set to None & set _weights to None
-            self._days_left -= 1
-
-            if self._days_left == 0:
+            # Full cash liquidates immediately, so no phased steps remain for later bars.
+            if full_cash:
                 self._days_left = None
                 self._weights = None
+            else:
+                # dec _days_left. If 0, set to None & set _weights to None
+                self._days_left -= 1
+
+                if self._days_left == 0:
+                    self._days_left = None
+                    self._weights = None
 
         return True
 
