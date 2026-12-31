@@ -1311,7 +1311,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        :param filter: (list, str) filter columns for specific columns. Filter</span>
 <span class="sd">                is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">                that makes sense with a DataFrame.</span>
-<span class="sd">        :return: (pd.DataFrame) DataFrame of weights</span>
+<span class="sd">        :return: (pd.DataFrame or pd.Series) Weights for the selected backtest.</span>
+<span class="sd">                A single column name returns a Series. A list of column names</span>
+<span class="sd">                or no filter returns a DataFrame.</span>
 <span class="sd">        """</span>
 
         <span class="n">key</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_backtest</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
@@ -1357,7 +1359,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        :param filter: (list, str) filter columns for specific columns. Filter</span>
 <span class="sd">                is simply passed as is to DataFrame[filter], so use something</span>
 <span class="sd">                that makes sense with a DataFrame.</span>
-<span class="sd">        :return: (pd.DataFrame) DataFrame of security weights</span>
+<span class="sd">        :return: (pd.DataFrame or pd.Series) Security weights for the selected backtest.</span>
+<span class="sd">                A single column name returns a Series. A list of column names</span>
+<span class="sd">                or no filter returns a DataFrame.</span>
 <span class="sd">        """</span>
 
         <span class="n">key</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_backtest</span><span class="p">(</span><span class="n">backtest</span><span class="p">)</span>
