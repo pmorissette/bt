@@ -310,11 +310,13 @@ class Node:
                     self.children[c.name] = c
                     self._childrenv.append(c)
 
-                # if strategy, turn on flag and add name to list
-                # strategy children have special treatment
+                # if strategy, turn on flag and add name to list once active;
+                # lazy strategy children register when materialized
                 if isinstance(c, StrategyBase):
-                    self._has_strat_children = True
-                    self._strat_children.append(c.name)
+                    if not getattr(c, "lazy_add", False):
+                        self._has_strat_children = True
+                        if c.name not in self._strat_children:
+                            self._strat_children.append(c.name)
                 # if not strategy, then we will want to add this to
                 # universe_tickers to filter on setup
                 elif c.name not in self._universe_tickers:
@@ -1418,6 +1420,9 @@ class StrategyBase(Node):
         for c in self._childrenv:
             if isinstance(c, StrategyBase):
                 c.set_commissions(fn)
+        for c in self._lazy_children.values():
+            if isinstance(c, StrategyBase):
+                c.set_commissions(fn)
 
     def get_transactions(self):
         """
@@ -1494,10 +1499,17 @@ class StrategyBase(Node):
             # Look up name in lazy children, or create a default security
             c = self._lazy_children.pop(child, Security(child))
             c.lazy_add = False
+            c._weight = 0.0
 
             # add child to tree
             self._add_children([c], dc=False)
-            c.setup(self._universe, **self._setup_kwargs)
+            if isinstance(c, StrategyBase):
+                commission_fn = self.commission_fn
+                if getattr(commission_fn, "__func__", None) is not StrategyBase._dflt_comm_fn and getattr(c.commission_fn, "__func__", None) is StrategyBase._dflt_comm_fn:
+                    c.set_commissions(commission_fn)
+                c.setup_from_parent()
+            else:
+                c.setup(self._universe, **self._setup_kwargs)
 
             # update to bring up to speed
             c.update(self.now)
