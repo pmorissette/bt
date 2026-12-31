@@ -2050,6 +2050,13 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_distinct_risk_selection</span><span class="p">(</span><span class="n">selected</span><span class="p">):</span>
+    <span class="c1"># A boolean indexer selects columns by position or alignment, not by label.</span>
+    <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_bool_dtype</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="ow">or</span> <span class="n">pd</span><span class="o">.</span><span class="n">api</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">infer_dtype</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="n">skipna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"boolean"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">selected</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">selected</span><span class="p">))</span>
+
+
 <div class="viewcode-block" id="WeighInvVol">
 <a class="viewcode-back" href="../../docs/source/overview.html#bt.algos.WeighInvVol">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">WeighInvVol</span><span class="p">(</span><span class="n">Algo</span><span class="p">):</span>
@@ -2085,7 +2092,7 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">lag</span> <span class="o">=</span> <span class="n">lag</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">selected</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="n">_distinct_risk_selection</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">])</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -2132,6 +2139,10 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    See:</span>
 <span class="sd">        https://en.wikipedia.org/wiki/Risk_parity</span>
 
+<span class="sd">    Explicit initial and risk weights follow the first occurrence of each</span>
+<span class="sd">    distinct ticker. A vector with one entry per selection instead sums the</span>
+<span class="sd">    entries for repeated tickers.</span>
+
 <span class="sd">    Args:</span>
 <span class="sd">        * lookback (DateOffset): lookback period for estimating covariance</span>
 <span class="sd">        * initial_weights (list): Starting asset weights [default inverse vol].</span>
@@ -2174,12 +2185,51 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">tolerance</span> <span class="o">=</span> <span class="n">tolerance</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">lag</span> <span class="o">=</span> <span class="n">lag</span>
 
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_merge_selected_weights</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">selected</span><span class="p">,</span> <span class="n">parameter</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">values</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">weights</span><span class="o">.</span><span class="n">shape</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">original</span><span class="p">),),</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">),)):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must have one value per selected or distinct ticker"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">weights</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="s2">"biufO"</span> <span class="ow">or</span> <span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"O"</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">iscomplexobj</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">weights</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must contain real numeric values"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must contain real numeric values"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="n">risk</span> <span class="o">=</span> <span class="n">parameter</span> <span class="o">==</span> <span class="s2">"risk_weights"</span>
+        <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">risk</span> <span class="ow">and</span> <span class="p">(</span><span class="ow">not</span> <span class="n">finite</span> <span class="ow">or</span> <span class="p">(</span><span class="n">weights</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="ow">or</span> <span class="ow">not</span> <span class="p">(</span><span class="n">weights</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"risk_weights must be finite and nonnegative with a positive total"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must be finite"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">weights</span>
+        <span class="k">if</span> <span class="n">risk</span><span class="p">:</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">weights</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+            <span class="n">weights</span> <span class="o">/=</span> <span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+        <span class="n">combined</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="n">weights</span><span class="p">):</span>
+            <span class="n">combined</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">combined</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Combined </span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must be finite"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">weights</span>
+
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">selected</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">original</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="n">_distinct_risk_selection</span><span class="p">(</span><span class="n">original</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
             <span class="k">return</span> <span class="kc">True</span>
+
+        <span class="n">initial_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_weights</span>
+        <span class="n">risk_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">risk_weights</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">original</span><span class="p">):</span>
+            <span class="n">initial_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_merge_selected_weights</span><span class="p">(</span><span class="n">initial_weights</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">selected</span><span class="p">,</span> <span class="s2">"initial_weights"</span><span class="p">)</span>
+            <span class="n">risk_weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_merge_selected_weights</span><span class="p">(</span><span class="n">risk_weights</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">selected</span><span class="p">,</span> <span class="s2">"risk_weights"</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
             <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">selected</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span> <span class="mf">1.0</span><span class="p">}</span>
@@ -2189,8 +2239,8 @@ window.runMermaid = runMermaid;</script>
         <span class="n">prc</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">universe</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">t0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">lookback</span> <span class="p">:</span> <span class="n">t0</span><span class="p">,</span> <span class="n">selected</span><span class="p">]</span>
         <span class="n">tw</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">calc_erc_weights</span><span class="p">(</span>
             <span class="n">prc</span><span class="o">.</span><span class="n">to_returns</span><span class="p">()</span><span class="o">.</span><span class="n">dropna</span><span class="p">(),</span>
-            <span class="n">initial_weights</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">initial_weights</span><span class="p">,</span>
-            <span class="n">risk_weights</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">risk_weights</span><span class="p">,</span>
+            <span class="n">initial_weights</span><span class="o">=</span><span class="n">initial_weights</span><span class="p">,</span>
+            <span class="n">risk_weights</span><span class="o">=</span><span class="n">risk_weights</span><span class="p">,</span>
             <span class="n">covar_method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">covar_method</span><span class="p">,</span>
             <span class="n">risk_parity_method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">risk_parity_method</span><span class="p">,</span>
             <span class="n">maximum_iterations</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">maximum_iterations</span><span class="p">,</span>
@@ -2250,7 +2300,7 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">rf</span> <span class="o">=</span> <span class="n">rf</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-        <span class="n">selected</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">]</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="n">_distinct_risk_selection</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"selected"</span><span class="p">])</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -2692,27 +2742,40 @@ window.runMermaid = runMermaid;</script>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">tw</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
 
+        <span class="n">limit</span> <span class="o">=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tw</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tw</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">Float32Dtype</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">tw</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span> <span class="ow">and</span> <span class="n">tw</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float16</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)):</span>
+                <span class="n">tw</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">tw</span><span class="o">.</span><span class="n">dtype</span> <span class="o">==</span> <span class="nb">object</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">v</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">tw</span><span class="p">):</span>
+                <span class="n">tw</span> <span class="o">=</span> <span class="n">tw</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">_promote_narrow_float</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tw</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">v</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">tw</span><span class="o">.</span><span class="n">values</span><span class="p">()):</span>
+            <span class="n">tw</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">tw</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+
         <span class="c1"># if the limit &lt; equal weight then set weights to 0</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span> <span class="o">&lt;</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">tw</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">limit</span> <span class="o">&lt;</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">tw</span><span class="p">):</span>
             <span class="n">tw</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">tw</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">limit_weights</span><span class="p">(</span><span class="n">tw</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span>
+            <span class="n">tw</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">ffn</span><span class="o">.</span><span class="n">limit_weights</span><span class="p">(</span><span class="n">tw</span><span class="p">,</span> <span class="n">limit</span><span class="p">)</span>
         <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="n">tw</span>
 
         <span class="k">return</span> <span class="kc">True</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_estimate_covariance</span><span class="p">(</span><span class="n">algo</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_estimate_covariance</span><span class="p">(</span><span class="n">algo</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Return the covariance and selected method using shared sampling policy."""</span>
     <span class="c1"># Keep branch-local selector reads observable to Algo subclasses.</span>
     <span class="k">if</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"ledoit-wolf"</span><span class="p">:</span>
         <span class="n">covar_method</span> <span class="o">=</span> <span class="s2">"ledoit-wolf"</span>
-        <span class="n">covar</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
-            <span class="n">sklearn</span><span class="o">.</span><span class="n">covariance</span><span class="o">.</span><span class="n">ledoit_wolf</span><span class="p">(</span><span class="n">returns</span><span class="o">.</span><span class="n">dropna</span><span class="p">())[</span><span class="mi">0</span><span class="p">],</span>
-            <span class="n">index</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
-            <span class="n">columns</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">clean</span> <span class="o">=</span> <span class="n">returns</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">clean</span><span class="o">.</span><span class="n">empty</span> <span class="ow">and</span> <span class="n">allow_empty</span><span class="p">:</span>
+            <span class="n">covar</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">covar</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+                <span class="n">sklearn</span><span class="o">.</span><span class="n">covariance</span><span class="o">.</span><span class="n">ledoit_wolf</span><span class="p">(</span><span class="n">clean</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span>
+                <span class="n">index</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
+                <span class="n">columns</span><span class="o">=</span><span class="n">returns</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span>
+            <span class="p">)</span>
     <span class="k">elif</span> <span class="n">algo</span><span class="o">.</span><span class="n">covar_method</span> <span class="o">==</span> <span class="s2">"standard"</span><span class="p">:</span>
         <span class="n">covar_method</span> <span class="o">=</span> <span class="s2">"standard"</span>
         <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -2941,7 +3004,7 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># price history is too short to estimate its covariance.</span>
         <span class="n">active_columns</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="n">weights</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
         <span class="n">standard_columns</span> <span class="o">=</span> <span class="n">active_columns</span> <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">active_columns</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">weights</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
-        <span class="n">covar</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="n">standard_columns</span><span class="p">)</span>
+        <span class="n">covar</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_estimate_covariance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">returns</span><span class="p">,</span> <span class="n">standard_columns</span><span class="o">=</span><span class="n">standard_columns</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">standard_columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">covar</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">standard_columns</span><span class="p">):</span>
             <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">standard_columns</span><span class="p">]</span>
 
@@ -2950,9 +3013,7 @@ window.runMermaid = runMermaid;</script>
         <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">isnull</span><span class="p">(</span><span class="n">PTE_vol</span><span class="p">):</span>
             <span class="k">return</span> <span class="kc">False</span>
         <span class="c1"># vol is too high</span>
-        <span class="k">return</span> <span class="n">PTE_vol</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">PTE_volatility_cap</span>
-
-        <span class="k">return</span> <span class="kc">True</span></div>
+        <span class="k">return</span> <span class="n">PTE_vol</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">PTE_volatility_cap</span></div>
 
 
 
@@ -3512,12 +3573,14 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># if _weights are not None, we have some work to do</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="c1"># Normalize NAV weights to the investable-slice units Rebalance expects.</span>
+            <span class="n">full_cash</span> <span class="o">=</span> <span class="kc">False</span>
             <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
             <span class="k">if</span> <span class="s2">"cash"</span> <span class="ow">in</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span><span class="p">:</span>
                 <span class="n">scale</span> <span class="o">-=</span> <span class="n">_promote_narrow_float</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"cash"</span><span class="p">])</span>
                 <span class="c1"># Full cash delegates to Rebalance's immediate close without division.</span>
                 <span class="k">if</span> <span class="n">scale</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
                     <span class="n">scale</span> <span class="o">=</span> <span class="mf">1.0</span>
+                    <span class="n">full_cash</span> <span class="o">=</span> <span class="kc">True</span>
             <span class="c1"># FI current weights use today's total, not the requested notional base.</span>
             <span class="c1"># A NumPy float64 numerator prevents low-precision bases from downcasting it.</span>
             <span class="n">notional_base</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"notional_value"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">fixed_income</span> <span class="k">else</span> <span class="mf">0.0</span>
@@ -3547,12 +3610,17 @@ window.runMermaid = runMermaid;</script>
             <span class="n">target</span><span class="o">.</span><span class="n">temp</span><span class="p">[</span><span class="s2">"weights"</span><span class="p">]</span> <span class="o">=</span> <span class="n">tgt</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_rb</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
 
-            <span class="c1"># dec _days_left. If 0, set to None &amp; set _weights to None</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">-=</span> <span class="mi">1</span>
-
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># Full cash liquidates immediately, so no phased steps remain for later bars.</span>
+            <span class="k">if</span> <span class="n">full_cash</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">=</span> <span class="kc">None</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="c1"># dec _days_left. If 0, set to None &amp; set _weights to None</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">-=</span> <span class="mi">1</span>
+
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_days_left</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_weights</span> <span class="o">=</span> <span class="kc">None</span>
 
         <span class="k">return</span> <span class="kc">True</span></div>
 
