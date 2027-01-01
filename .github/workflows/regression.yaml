@@ -38,7 +38,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions-ext/python/setup@fb98dab1f2c7df3a66fa52c2bdf5525ec28b2c4e
+      uses: actions-ext/python/setup@bf990e4d74d241214e633019febd122150d7d679
       with:
         version: ${{ matrix.python-version }}
 
