@@ -113,15 +113,21 @@ series — these are the inputs the cost model needs that a vanilla
 </section>
 <section id="strategy">
 <h2>Strategy<a class="headerlink" href="#strategy" title="Link to this heading">¶</a></h2>
-<p>Monthly rebalance into the top decile by trailing 6-month return — a
+<p>Monthly rebalance into the top third by trailing 6-month return — a
 classic high-turnover demo that gives the cost model real trades to score.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">momentum_strategy</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+    <span class="n">lookback</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">has_full_lookback</span><span class="p">(</span><span class="n">target</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="o">-</span> <span class="n">lookback</span> <span class="o">&gt;=</span> <span class="n">dates</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
     <span class="k">return</span> <span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span>
         <span class="n">name</span><span class="p">,</span>
         <span class="p">[</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunMonthly</span><span class="p">(),</span>
+            <span class="n">has_full_lookback</span><span class="p">,</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectAll</span><span class="p">(),</span>
-            <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectMomentum</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">6</span><span class="p">)),</span>
+            <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectMomentum</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">lookback</span><span class="o">=</span><span class="n">lookback</span><span class="p">),</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighEqually</span><span class="p">(),</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">(),</span>
         <span class="p">],</span>
@@ -162,13 +168,13 @@ volume and volatility frames the model needs.</p>
 </div>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Stat                 baseline (no cost)    realistic (AC)
 -------------------  --------------------  ----------------
-Start                2017-12-31            2017-12-31
+Start                2018-06-29            2018-06-29
 End                  2022-12-30            2022-12-30
 Risk-free rate       0.00%                 0.00%
 
 Total Return         26.53%                21.59%
-Daily Sharpe         0.51                  0.43
-Daily Sortino        0.76                  ...
+Daily Sharpe         0.54                  0.46
+Daily Sortino        0.80                  ...
 </pre></div>
 </div>
 </section>
@@ -176,7 +182,7 @@ Daily Sortino        0.76                  ...
 <h2>Equity Curves<a class="headerlink" href="#equity-curves" title="Link to this heading">¶</a></h2>
 <p>The drag from realistic frictions on a $1B book at this turnover is
 visually obvious — the realistic curve sits below the cost-free baseline
-by roughly 5 percentage points of total return over five years.</p>
+by roughly 5 percentage points of total return over the backtest.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">11</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
 <span class="n">result</span><span class="o">.</span><span class="n">prices</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mf">1.5</span><span class="p">)</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s1">'Equity curves: cost-free vs Almgren-Chriss frictions ($1B book)'</span><span class="p">)</span>
@@ -221,9 +227,9 @@ realistic large-cap impact at a few percent of average daily volume.</p>
 </section>
 <section id="sensitivity-to-participation-rate">
 <h2>Sensitivity to Participation Rate<a class="headerlink" href="#sensitivity-to-participation-rate" title="Link to this heading">¶</a></h2>
-<p>The permanent and depth components scale linearly in <code class="docutils literal notranslate"><span class="pre">|q|/V</span></code>. We can
-see this directly by sweeping the available volume — a thinner market
-charges more for the same trades.</p>
+<p>The permanent and depth components scale linearly in <code class="docutils literal notranslate"><span class="pre">|q|/V</span></code>. The sweep
+changes available volume and keeps the strategy rules fixed. Different
+costs change portfolio value, so trade sizes can also change.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">run_with_volume_scale</span><span class="p">(</span><span class="n">scale</span><span class="p">):</span>
     <span class="n">bkt</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">Backtest</span><span class="p">(</span>
         <span class="n">momentum_strategy</span><span class="p">(</span><span class="sa">f</span><span class="s1">'V x </span><span class="si">{</span><span class="n">scale</span><span class="si">}</span><span class="s1">'</span><span class="p">),</span>

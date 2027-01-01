@@ -77,15 +77,15 @@ runAfterDaysAlgo = bt.algos.RunAfterDays(
 
 selectTheseAlgo = bt.algos.SelectThese(['foo','bar'])
 
-# algo to set the weights so each asset contributes the same amount of risk
-#  with data over the last 6 months excluding yesterday
+# Equalize estimated risk contributions using 120 business-day returns
+# through the previous business day.
 weighERCAlgo = bt.algos.WeighERC(
-    lookback=pd.DateOffset(days=20*6),
+    lookback=pd.offsets.BDay(20*6),
     covar_method='standard',
     risk_parity_method='slsqp',
     maximum_iterations=1000,
     tolerance=1e-9,
-    lag=pd.DateOffset(days=1)
+    lag=pd.offsets.BDay(1)
 )
 
 rebalAlgo = bt.algos.Rebalance()
@@ -116,8 +116,8 @@ res_target.get_security_weights().plot();
 ```{image} _static/ERC_7_0.png
 ---
 class: pynb
-width: 373px
-height: 262px
+width: 548px
+height: 432px
 ---
 ```
 
@@ -128,8 +128,8 @@ res_target.prices.plot();
 ```{image} _static/ERC_8_0.png
 ---
 class: pynb
-width: 376px
-height: 264px
+width: 552px
+height: 433px
 ---
 ```
 
@@ -158,12 +158,13 @@ ax.plot();
 ```{image} _static/ERC_9_0.png
 ---
 class: pynb
-width: 386px
-height: 277px
+width: 566px
+height: 453px
 ---
 ```
 
-You can see the Total Risk Contribution is roughly equal from both assets.
+The contributions are similar in this chart, which uses a separate 252-day
+rolling covariance to evaluate the weights.
 
 ```python
 

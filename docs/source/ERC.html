@@ -100,15 +100,15 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 
 <span class="n">selectTheseAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectThese</span><span class="p">([</span><span class="s1">'foo'</span><span class="p">,</span><span class="s1">'bar'</span><span class="p">])</span>
 
-<span class="c1"># algo to set the weights so each asset contributes the same amount of risk</span>
-<span class="c1">#  with data over the last 6 months excluding yesterday</span>
+<span class="c1"># Equalize estimated risk contributions using 120 business-day returns</span>
+<span class="c1"># through the previous business day.</span>
 <span class="n">weighERCAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighERC</span><span class="p">(</span>
-    <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">20</span><span class="o">*</span><span class="mi">6</span><span class="p">),</span>
+    <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">offsets</span><span class="o">.</span><span class="n">BDay</span><span class="p">(</span><span class="mi">20</span><span class="o">*</span><span class="mi">6</span><span class="p">),</span>
     <span class="n">covar_method</span><span class="o">=</span><span class="s1">'standard'</span><span class="p">,</span>
     <span class="n">risk_parity_method</span><span class="o">=</span><span class="s1">'slsqp'</span><span class="p">,</span>
     <span class="n">maximum_iterations</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
     <span class="n">tolerance</span><span class="o">=</span><span class="mf">1e-9</span><span class="p">,</span>
-    <span class="n">lag</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">lag</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">offsets</span><span class="o">.</span><span class="n">BDay</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
 <span class="p">)</span>
 
 <span class="n">rebalAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">()</span>
@@ -135,12 +135,12 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">res_target</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span><span class="o">.</span><span class="n">plot</span><span class="p">();</span>
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_7_0.png"><img alt="../../_images/ERC_7_0.png" class="pynb" src="../../_images/ERC_7_0.png" style="width: 373px; height: 262px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_7_0.png"><img alt="../../_images/ERC_7_0.png" class="pynb" src="../../_images/ERC_7_0.png" style="width: 548px; height: 432px;" />
 </a>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">res_target</span><span class="o">.</span><span class="n">prices</span><span class="o">.</span><span class="n">plot</span><span class="p">();</span>
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_8_0.png"><img alt="../../_images/ERC_8_0.png" class="pynb" src="../../_images/ERC_8_0.png" style="width: 376px; height: 264px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_8_0.png"><img alt="../../_images/ERC_8_0.png" class="pynb" src="../../_images/ERC_8_0.png" style="width: 552px; height: 433px;" />
 </a>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">weights_target</span> <span class="o">=</span> <span class="n">res_target</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
 <span class="n">rolling_cov_target</span> <span class="o">=</span> <span class="n">pdf</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span><span class="n">weights_target</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span><span class="o">.</span><span class="n">pct_change</span><span class="p">()</span><span class="o">.</span><span class="n">rolling</span><span class="p">(</span><span class="n">window</span><span class="o">=</span><span class="mi">252</span><span class="p">)</span><span class="o">.</span><span class="n">cov</span><span class="p">()</span><span class="o">*</span><span class="mi">252</span>
@@ -163,9 +163,10 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_9_0.png"><img alt="../../_images/ERC_9_0.png" class="pynb" src="../../_images/ERC_9_0.png" style="width: 386px; height: 277px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_9_0.png"><img alt="../../_images/ERC_9_0.png" class="pynb" src="../../_images/ERC_9_0.png" style="width: 566px; height: 453px;" />
 </a>
-<p>You can see the Total Risk Contribution is roughly equal from both assets.</p>
+<p>The contributions are similar in this chart, which uses a separate 252-day
+rolling covariance to evaluate the weights.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span>
 </pre></div>
 </div>

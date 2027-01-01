@@ -2396,15 +2396,15 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 
 <span class="n">selectTheseAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectThese</span><span class="p">([</span><span class="s1">'foo'</span><span class="p">,</span><span class="s1">'bar'</span><span class="p">])</span>
 
-<span class="c1"># algo to set the weights so each asset contributes the same amount of risk</span>
-<span class="c1">#  with data over the last 6 months excluding yesterday</span>
+<span class="c1"># Equalize estimated risk contributions using 120 business-day returns</span>
+<span class="c1"># through the previous business day.</span>
 <span class="n">weighERCAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighERC</span><span class="p">(</span>
-    <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">20</span><span class="o">*</span><span class="mi">6</span><span class="p">),</span>
+    <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">offsets</span><span class="o">.</span><span class="n">BDay</span><span class="p">(</span><span class="mi">20</span><span class="o">*</span><span class="mi">6</span><span class="p">),</span>
     <span class="n">covar_method</span><span class="o">=</span><span class="s1">'standard'</span><span class="p">,</span>
     <span class="n">risk_parity_method</span><span class="o">=</span><span class="s1">'slsqp'</span><span class="p">,</span>
     <span class="n">maximum_iterations</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
     <span class="n">tolerance</span><span class="o">=</span><span class="mf">1e-9</span><span class="p">,</span>
-    <span class="n">lag</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">lag</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">offsets</span><span class="o">.</span><span class="n">BDay</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
 <span class="p">)</span>
 
 <span class="n">rebalAlgo</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">()</span>
@@ -2431,12 +2431,12 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">res_target</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span><span class="o">.</span><span class="n">plot</span><span class="p">();</span>
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_7_0.png"><img alt="../../_images/ERC_7_0.png" class="pynb" src="../../_images/ERC_7_0.png" style="width: 373px; height: 262px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_7_0.png"><img alt="../../_images/ERC_7_0.png" class="pynb" src="../../_images/ERC_7_0.png" style="width: 548px; height: 432px;" />
 </a>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">res_target</span><span class="o">.</span><span class="n">prices</span><span class="o">.</span><span class="n">plot</span><span class="p">();</span>
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_8_0.png"><img alt="../../_images/ERC_8_0.png" class="pynb" src="../../_images/ERC_8_0.png" style="width: 376px; height: 264px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_8_0.png"><img alt="../../_images/ERC_8_0.png" class="pynb" src="../../_images/ERC_8_0.png" style="width: 552px; height: 433px;" />
 </a>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">weights_target</span> <span class="o">=</span> <span class="n">res_target</span><span class="o">.</span><span class="n">get_security_weights</span><span class="p">()</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
 <span class="n">rolling_cov_target</span> <span class="o">=</span> <span class="n">pdf</span><span class="o">.</span><span class="n">loc</span><span class="p">[:,</span><span class="n">weights_target</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span><span class="o">.</span><span class="n">pct_change</span><span class="p">()</span><span class="o">.</span><span class="n">rolling</span><span class="p">(</span><span class="n">window</span><span class="o">=</span><span class="mi">252</span><span class="p">)</span><span class="o">.</span><span class="n">cov</span><span class="p">()</span><span class="o">*</span><span class="mi">252</span>
@@ -2459,9 +2459,10 @@ http://thierry-roncalli.com/download/erc.pdf</p>
 
 </pre></div>
 </div>
-<a class="pynb reference internal image-reference" href="../../_images/ERC_9_0.png"><img alt="../../_images/ERC_9_0.png" class="pynb" src="../../_images/ERC_9_0.png" style="width: 386px; height: 277px;" />
+<a class="pynb reference internal image-reference" href="../../_images/ERC_9_0.png"><img alt="../../_images/ERC_9_0.png" class="pynb" src="../../_images/ERC_9_0.png" style="width: 566px; height: 453px;" />
 </a>
-<p>You can see the Total Risk Contribution is roughly equal from both assets.</p>
+<p>The contributions are similar in this chart, which uses a separate 252-day
+rolling covariance to evaluate the weights.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span>
 </pre></div>
 </div>
@@ -3671,15 +3672,21 @@ series — these are the inputs the cost model needs that a vanilla
 </section>
 <section id="strategy">
 <h3>Strategy<a class="headerlink" href="#strategy" title="Link to this heading">¶</a></h3>
-<p>Monthly rebalance into the top decile by trailing 6-month return — a
+<p>Monthly rebalance into the top third by trailing 6-month return — a
 classic high-turnover demo that gives the cost model real trades to score.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">momentum_strategy</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+    <span class="n">lookback</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">has_full_lookback</span><span class="p">(</span><span class="n">target</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">target</span><span class="o">.</span><span class="n">now</span> <span class="o">-</span> <span class="n">lookback</span> <span class="o">&gt;=</span> <span class="n">dates</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
     <span class="k">return</span> <span class="n">bt</span><span class="o">.</span><span class="n">Strategy</span><span class="p">(</span>
         <span class="n">name</span><span class="p">,</span>
         <span class="p">[</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">RunMonthly</span><span class="p">(),</span>
+            <span class="n">has_full_lookback</span><span class="p">,</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectAll</span><span class="p">(),</span>
-            <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectMomentum</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">lookback</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">DateOffset</span><span class="p">(</span><span class="n">months</span><span class="o">=</span><span class="mi">6</span><span class="p">)),</span>
+            <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">SelectMomentum</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">lookback</span><span class="o">=</span><span class="n">lookback</span><span class="p">),</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">WeighEqually</span><span class="p">(),</span>
             <span class="n">bt</span><span class="o">.</span><span class="n">algos</span><span class="o">.</span><span class="n">Rebalance</span><span class="p">(),</span>
         <span class="p">],</span>
@@ -3720,13 +3727,13 @@ volume and volatility frames the model needs.</p>
 </div>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Stat                 baseline (no cost)    realistic (AC)
 -------------------  --------------------  ----------------
-Start                2017-12-31            2017-12-31
+Start                2018-06-29            2018-06-29
 End                  2022-12-30            2022-12-30
 Risk-free rate       0.00%                 0.00%
 
 Total Return         26.53%                21.59%
-Daily Sharpe         0.51                  0.43
-Daily Sortino        0.76                  ...
+Daily Sharpe         0.54                  0.46
+Daily Sortino        0.80                  ...
 </pre></div>
 </div>
 </section>
@@ -3734,7 +3741,7 @@ Daily Sortino        0.76                  ...
 <h3>Equity Curves<a class="headerlink" href="#equity-curves" title="Link to this heading">¶</a></h3>
 <p>The drag from realistic frictions on a $1B book at this turnover is
 visually obvious — the realistic curve sits below the cost-free baseline
-by roughly 5 percentage points of total return over five years.</p>
+by roughly 5 percentage points of total return over the backtest.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">11</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
 <span class="n">result</span><span class="o">.</span><span class="n">prices</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mf">1.5</span><span class="p">)</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s1">'Equity curves: cost-free vs Almgren-Chriss frictions ($1B book)'</span><span class="p">)</span>
@@ -3779,9 +3786,9 @@ realistic large-cap impact at a few percent of average daily volume.</p>
 </section>
 <section id="sensitivity-to-participation-rate">
 <h3>Sensitivity to Participation Rate<a class="headerlink" href="#sensitivity-to-participation-rate" title="Link to this heading">¶</a></h3>
-<p>The permanent and depth components scale linearly in <code class="docutils literal notranslate"><span class="pre">|q|/V</span></code>. We can
-see this directly by sweeping the available volume — a thinner market
-charges more for the same trades.</p>
+<p>The permanent and depth components scale linearly in <code class="docutils literal notranslate"><span class="pre">|q|/V</span></code>. The sweep
+changes available volume and keeps the strategy rules fixed. Different
+costs change portfolio value, so trade sizes can also change.</p>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">run_with_volume_scale</span><span class="p">(</span><span class="n">scale</span><span class="p">):</span>
     <span class="n">bkt</span> <span class="o">=</span> <span class="n">bt</span><span class="o">.</span><span class="n">Backtest</span><span class="p">(</span>
         <span class="n">momentum_strategy</span><span class="p">(</span><span class="sa">f</span><span class="s1">'V x </span><span class="si">{</span><span class="n">scale</span><span class="si">}</span><span class="s1">'</span><span class="p">),</span>

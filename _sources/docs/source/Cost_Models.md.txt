@@ -81,17 +81,23 @@ volume = pd.DataFrame(
 
 ## Strategy
 
-Monthly rebalance into the top decile by trailing 6-month return — a
+Monthly rebalance into the top third by trailing 6-month return — a
 classic high-turnover demo that gives the cost model real trades to score.
 
 ```ipython3
 def momentum_strategy(name):
+    lookback = pd.DateOffset(months=6)
+
+    def has_full_lookback(target):
+        return target.now - lookback >= dates[0]
+
     return bt.Strategy(
         name,
         [
             bt.algos.RunMonthly(),
+            has_full_lookback,
             bt.algos.SelectAll(),
-            bt.algos.SelectMomentum(n=10, lookback=pd.DateOffset(months=6)),
+            bt.algos.SelectMomentum(n=10, lookback=lookback),
             bt.algos.WeighEqually(),
             bt.algos.Rebalance(),
         ],
@@ -134,20 +140,20 @@ result.display()
 ```text
 Stat                 baseline (no cost)    realistic (AC)
 -------------------  --------------------  ----------------
-Start                2017-12-31            2017-12-31
+Start                2018-06-29            2018-06-29
 End                  2022-12-30            2022-12-30
 Risk-free rate       0.00%                 0.00%
 
 Total Return         26.53%                21.59%
-Daily Sharpe         0.51                  0.43
-Daily Sortino        0.76                  ...
+Daily Sharpe         0.54                  0.46
+Daily Sortino        0.80                  ...
 ```
 
 ## Equity Curves
 
 The drag from realistic frictions on a \$1B book at this turnover is
 visually obvious — the realistic curve sits below the cost-free baseline
-by roughly 5 percentage points of total return over five years.
+by roughly 5 percentage points of total return over the backtest.
 
 ```ipython3
 fig, ax = plt.subplots(figsize=(11, 5))
@@ -196,9 +202,9 @@ realistic large-cap impact at a few percent of average daily volume.
 
 ## Sensitivity to Participation Rate
 
-The permanent and depth components scale linearly in `|q|/V`. We can
-see this directly by sweeping the available volume — a thinner market
-charges more for the same trades.
+The permanent and depth components scale linearly in `|q|/V`. The sweep
+changes available volume and keeps the strategy rules fixed. Different
+costs change portfolio value, so trade sizes can also change.
 
 ```ipython3
 def run_with_volume_scale(scale):
