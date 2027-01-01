@@ -80,7 +80,7 @@ selectTheseAlgo = bt.algos.SelectThese(['foo','bar'])
 # algo to set the weights so each asset contributes the same amount of risk
 #  with data over the last 6 months excluding yesterday
 weighERCAlgo = bt.algos.WeighERC(
-    lookback=pd.DateOffset(days=20*6),
+    lookback=pd.offsets.BDay(20*6),
     covar_method='standard',
     risk_parity_method='slsqp',
     maximum_iterations=1000,
@@ -116,8 +116,8 @@ res_target.get_security_weights().plot();
 ```{image} _static/ERC_7_0.png
 ---
 class: pynb
-width: 373px
-height: 262px
+width: 376px
+height: 272px
 ---
 ```
 
@@ -128,8 +128,8 @@ res_target.prices.plot();
 ```{image} _static/ERC_8_0.png
 ---
 class: pynb
-width: 376px
-height: 264px
+width: 379px
+height: 273px
 ---
 ```
 
@@ -158,8 +158,8 @@ ax.plot();
 ```{image} _static/ERC_9_0.png
 ---
 class: pynb
-width: 386px
-height: 277px
+width: 390px
+height: 287px
 ---
 ```
 
