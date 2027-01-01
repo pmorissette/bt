@@ -943,6 +943,11 @@ class StrategyBase(Node):
             self.bankrupt = True
             self.flatten()
 
+        # Spread and commissions can offset without changing the portfolio value.
+        if self._bidoffer_set:
+            self._bidoffer_paid = bidoffer_paid
+            self._bidoffers_paid_arr[inow] = bidoffer_paid
+
         # A flow can offset same-day P&L, leaving value and notional unchanged.
         if newpt or not is_zero(self._value - val) or not is_zero(self._notl_value - notl_val) or self._net_flows != self._recorded_flows:
             self._value = val
@@ -950,10 +955,6 @@ class StrategyBase(Node):
 
             self._notl_value = notl_val
             self._notl_values_arr[inow] = notl_val
-
-            if self._bidoffer_set:
-                self._bidoffer_paid = bidoffer_paid
-                self._bidoffers_paid_arr[inow] = bidoffer_paid
 
             if self.fixed_income:
                 # For notional weights, we compute additive return
@@ -2234,8 +2235,9 @@ class SecurityBase(Node):
         # last update)
         self._needupdate = True
 
-        # Splits can leave narrow positions; widen the cache too so updates see small trades.
-        self._last_pos = _promote_narrow_float(self._last_pos)
+        # Offsetting trades can restore the previous position while leaving a spread
+        # to record. Invalidate the same-bar update cache until the next valuation.
+        self._last_pos = math.nan
         self._position = _promote_narrow_float(self._position)
 
         # adjust position & value
