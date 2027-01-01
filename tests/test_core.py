@@ -3975,6 +3975,62 @@ def test_fractional_positions_commission_rounded_to_cents():
     assert c.outlay(np.nextafter(c.position, np.inf))[0] > 1004.67
 
 
+def test_set_commissions_after_setup_updates_paper_portfolio():
+    dates = pd.bdate_range("2020-01-01", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 102.0, 104.0]}, index=dates)
+    leaf = bt.Strategy(
+        "leaf",
+        algos=[bt.algos.RunOnDate(dates[1]), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()],
+        children=["a"],
+    )
+    root = bt.Strategy("root", children=[leaf])
+    root.setup(prices)
+
+    def commission(q, p):
+        return 10.0 if q else 0.0
+
+    root.set_commissions(commission)
+    for date in dates:
+        root.update(date)
+
+    child = root["leaf"]
+    assert child._paper.fees.loc[dates[1]] == pytest.approx(10.0)
+    assert child.prices.loc[dates[1]] < child.prices.loc[dates[0]]
+
+
+@pytest.mark.parametrize("before_setup", [True, False])
+def test_paper_portfolio_applies_commission_override_once(before_setup):
+    class DoubledCommission(bt.Strategy):
+        def set_commissions(self, fn):
+            super().set_commissions(lambda q, p: 2 * fn(q, p))
+
+    dates = pd.date_range("2020-01-01", periods=2)
+    prices = pd.DataFrame({"a": [100.0, 102.0]}, index=dates)
+    trade = [bt.algos.RunOnDate(dates[1]), bt.algos.WeighSpecified(a=1.0), bt.algos.Rebalance()]
+    root = bt.Strategy("root", children=[DoubledCommission("leaf", trade, ["a"])])
+
+    def commission(q, p):
+        return 10.0 if q else 0.0
+
+    if before_setup:
+        root.set_commissions(commission)
+    root.setup(prices)
+    if not before_setup:
+        root.set_commissions(commission)
+
+    root.adjust(1000.0)
+    root.update(dates[0])
+    root.allocate(500.0, child="leaf")
+    root.update(dates[0])
+    root.update(dates[1])
+    root.run()
+    root.update(dates[1])
+
+    child = root["leaf"]
+    assert child.fees.loc[dates[1]] == 20.0
+    assert child._paper.fees.loc[dates[1]] == 20.0
+
+
 def test_commission_fn_gets_signed_and_trial_quantities():
     c = SecurityBase("c")
     s = StrategyBase("s", [c])
@@ -6507,6 +6563,97 @@ def test_strategy_bidoffer_paid_includes_same_step_round_trip():
     assert s.bidoffer_paid == pytest.approx(12.5)
     assert s.bidoffers_paid.iloc[0] == pytest.approx(12.5)
     assert s.value == pytest.approx(1000 - 12.5)
+
+
+def test_same_bar_deferred_round_trip_backtest_turnover():
+    dates = pd.bdate_range("2020-01-01", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 100.0, 100.0], "b": [100.0, 100.0, 100.0]}, index=dates)
+    bidoffer = pd.DataFrame({"a": [2.0, 2.0, 2.0], "b": [0.0, 0.0, 0.0]}, index=dates)
+
+    class CappedRoundTrip(bt.Algo):
+        def __call__(self, target):
+            if target.now == dates[0]:
+                target.transact(10.0, "a")
+                target.transact(10.0, "b")
+            if target.now == dates[1]:
+                target["a"].transact(5.0, update=False, update_self=False)
+                target["a"].transact(-5.0, update=False, update_self=False)
+                target["b"].transact(-5.0, update=False, update_self=False, price=100.5)
+                target["b"].transact(5.0, update=False, update_self=False, price=99.5)
+            return True
+
+    strat = bt.Strategy("s", algos=[CappedRoundTrip()], children=[bt.Security("a"), bt.Security("b")])
+    bt_res = bt.Backtest(strat, prices, initial_capital=10_000.0, additional_data={"bidoffer": bidoffer})
+    bt_res.run()
+
+    assert bt_res.strategy["a"].outlays.loc[dates[1]] == pytest.approx(10.0)
+    assert bt_res.strategy["a"].outlays.loc[dates[2]] == pytest.approx(0.0)
+    assert bt_res.strategy["b"].outlays.loc[dates[1]] == pytest.approx(-5.0)
+    assert bt_res.strategy["b"].outlays.loc[dates[2]] == pytest.approx(0.0)
+    assert bt_res.strategy["a"].bidoffers_paid.loc[dates[1]] == pytest.approx(10.0)
+    assert bt_res.strategy["b"].bidoffers_paid.loc[dates[1]] == pytest.approx(-5.0)
+    assert bt_res.strategy.bidoffers_paid.loc[dates[1]] == pytest.approx(5.0)
+    assert bt_res.strategy.values.loc[dates[1]] == pytest.approx(9_985.0)
+    assert bt_res.turnover.loc[dates[1]] == pytest.approx(5.0 / 9_985.0)
+    assert bt_res.turnover.loc[dates[2]] == pytest.approx(0.0)
+
+
+def test_same_bar_round_trip_spread_offset_by_fees():
+    dates = pd.bdate_range("2020-01-01", periods=2)
+    prices = pd.DataFrame({"a": [100.0, 100.0]}, index=dates)
+    s = bt.Strategy("s", children=[bt.Security("a")])
+    s.set_commissions(lambda q, p: 0.5 * abs(q))
+    s.setup(prices, bidoffer=prices * 0)
+    s.adjust(10_000.0)
+    s.update(dates[0])
+    sec = s["a"]
+    sec.transact(1, price=100, update=False, update_self=False)
+    sec.transact(-1, price=101, update=False, update_self=False)
+    for _ in range(2):
+        s.update(dates[0])
+        assert s.value == pytest.approx(10_000.0)
+        assert s.fees.loc[dates[0]] == pytest.approx(1.0)
+        assert sec.outlays.loc[dates[0]] == pytest.approx(-1.0)
+        assert s.bidoffers_paid.loc[dates[0]] == pytest.approx(-1.0)
+
+
+def test_repeated_same_bar_update_preserves_small_spread_cost():
+    date = pd.Timestamp("2020-01-01")
+    prices = pd.DataFrame({"a": [0.0001]}, index=[date])
+    spread = 1e-17
+    strategy = bt.Strategy("s", children=[bt.Security("a")])
+    strategy.setup(prices, bidoffer=pd.DataFrame({"a": [spread]}, index=[date]))
+    strategy.adjust(1000.0)
+    strategy.update(date)
+
+    security = strategy["a"]
+    security.transact(1.0, update=False, update_self=False)
+    security.transact(-1.0, update=False, update_self=False)
+    for _ in range(2):
+        strategy.update(date)
+        assert security.bidoffers_paid.loc[date] == spread
+        assert strategy.bidoffers_paid.loc[date] == spread
+
+
+def test_same_bar_update_fast_path_skips_index_lookup_when_clean():
+    dates = pd.bdate_range("2020-01-01", periods=2)
+    prices = pd.DataFrame({"a": [100.0, 100.0]}, index=dates)
+    bidoffer = pd.DataFrame({"a": [1.0, 1.0]}, index=dates)
+
+    s = bt.Strategy("s", children=[bt.Security("a")])
+    s.setup(prices, bidoffer=bidoffer)
+    s.adjust(10_000.0)
+    s.update(dates[0])
+    s.transact(10.0, "a")
+    s.update(dates[0])
+    assert s["a"].bidoffer_paid == pytest.approx(5.0)
+
+    sec = s["a"]
+    with mock.patch.object(sec._index, "get_loc", wraps=sec._index.get_loc) as get_loc:
+        sec.update(dates[0])
+        assert get_loc.call_count == 0
+        s.update(dates[0])
+        assert get_loc.call_count == 0
 
 
 @pytest.mark.parametrize("tree", ["sleeve", "two-levels", "sleeve-and-security"])
