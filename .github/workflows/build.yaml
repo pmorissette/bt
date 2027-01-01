@@ -64,7 +64,7 @@ jobs:
           version: ${{ matrix.python.version }}
 
       - name: Setup compiler
-        uses: actions-ext/cpp/setup@af7848575f1ffbc73c596660554886c97580b4ad
+        uses: actions-ext/cpp/setup@7b504cd00848b5735111e26a6767f079efa42b24
         with:
           clang_format: 'false'
 
