@@ -3975,6 +3975,29 @@ def test_fractional_positions_commission_rounded_to_cents():
     assert c.outlay(np.nextafter(c.position, np.inf))[0] > 1004.67
 
 
+def test_set_commissions_after_setup_updates_paper_portfolio():
+    dates = pd.bdate_range("2020-01-01", periods=3)
+    prices = pd.DataFrame({"a": [100.0, 102.0, 104.0]}, index=dates)
+    leaf = bt.Strategy(
+        "leaf",
+        algos=[bt.algos.RunOnDate(dates[1]), bt.algos.SelectAll(), bt.algos.WeighEqually(), bt.algos.Rebalance()],
+        children=["a"],
+    )
+    root = bt.Strategy("root", children=[leaf])
+    root.setup(prices)
+
+    def commission(q, p):
+        return 10.0 if q else 0.0
+
+    root.set_commissions(commission)
+    for date in dates:
+        root.update(date)
+
+    child = root["leaf"]
+    assert child._paper.fees.loc[dates[1]] == pytest.approx(10.0)
+    assert child.prices.loc[dates[1]] < child.prices.loc[dates[0]]
+
+
 def test_commission_fn_gets_signed_and_trial_quantities():
     c = SecurityBase("c")
     s = StrategyBase("s", [c])

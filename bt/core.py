@@ -555,6 +555,8 @@ class StrategyBase(Node):
 
         self._last_chk = 0
 
+        self._paper_trade = False
+
         # default commission function
         self.commission_fn = self._dflt_comm_fn
         if isinstance(parent, StrategyBase):
@@ -563,7 +565,6 @@ class StrategyBase(Node):
             if getattr(commission_fn, "__func__", None) is not StrategyBase._dflt_comm_fn:
                 self.set_commissions(commission_fn)
 
-        self._paper_trade = False
         self._positions = None
         self.bankrupt = False
 
@@ -1420,6 +1421,9 @@ class StrategyBase(Node):
 
         """
         self.commission_fn = fn
+
+        if self._paper_trade and hasattr(self, "_paper"):
+            self._paper.set_commissions(fn)
 
         for c in self._childrenv:
             if isinstance(c, StrategyBase):
