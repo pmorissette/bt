@@ -555,6 +555,8 @@ class StrategyBase(Node):
 
         self._last_chk = 0
 
+        self._paper_trade = False
+
         # default commission function
         self.commission_fn = self._dflt_comm_fn
         if isinstance(parent, StrategyBase):
@@ -563,7 +565,6 @@ class StrategyBase(Node):
             if getattr(commission_fn, "__func__", None) is not StrategyBase._dflt_comm_fn:
                 self.set_commissions(commission_fn)
 
-        self._paper_trade = False
         self._positions = None
         self.bankrupt = False
 
@@ -943,6 +944,11 @@ class StrategyBase(Node):
             self.bankrupt = True
             self.flatten()
 
+        # Spread and commissions can offset without changing the portfolio value.
+        if self._bidoffer_set:
+            self._bidoffer_paid = bidoffer_paid
+            self._bidoffers_paid_arr[inow] = bidoffer_paid
+
         # A flow can offset same-day P&L, leaving value and notional unchanged.
         if newpt or not is_zero(self._value - val) or not is_zero(self._notl_value - notl_val) or self._net_flows != self._recorded_flows:
             self._value = val
@@ -950,10 +956,6 @@ class StrategyBase(Node):
 
             self._notl_value = notl_val
             self._notl_values_arr[inow] = notl_val
-
-            if self._bidoffer_set:
-                self._bidoffer_paid = bidoffer_paid
-                self._bidoffers_paid_arr[inow] = bidoffer_paid
 
             if self.fixed_income:
                 # For notional weights, we compute additive return
@@ -1410,6 +1412,10 @@ class StrategyBase(Node):
         """
         Set commission (transaction fee) function.
 
+        Call this on the root strategy to update every live and paper
+        portfolio. Calling it on a child does not update copies of that
+        child in its ancestors' paper portfolios.
+
         Args:
             fn (fn(quantity, price)): Function used to determine commission
                 amount. ``quantity`` is signed: it is negative when selling or
@@ -1420,6 +1426,10 @@ class StrategyBase(Node):
 
         """
         self.commission_fn = fn
+
+        if self._paper_trade and hasattr(self, "_paper"):
+            # The live strategy's override has already configured this callable.
+            StrategyBase.set_commissions(self._paper, fn)
 
         for c in self._childrenv:
             if isinstance(c, StrategyBase):
@@ -1904,7 +1914,7 @@ class SecurityBase(Node):
 
         # Parents skip idle securities, so stay active until this step's bid/offer
         # paid has been reset. Later updates of the step must still include it.
-        if is_zero(self._weight) and is_zero(self._position) and is_zero(self._bidoffer_paid):
+        if is_zero(self._weight) and is_zero(self._position) and self._bidoffer_paid == 0.0:
             self._needupdate = False
 
         # save outlay to outlays
@@ -2234,8 +2244,9 @@ class SecurityBase(Node):
         # last update)
         self._needupdate = True
 
-        # Splits can leave narrow positions; widen the cache too so updates see small trades.
-        self._last_pos = _promote_narrow_float(self._last_pos)
+        # Offsetting trades can restore the previous position while leaving a spread
+        # to record. Invalidate the same-bar update cache until the next valuation.
+        self._last_pos = math.nan
         self._position = _promote_narrow_float(self._position)
 
         # adjust position & value
