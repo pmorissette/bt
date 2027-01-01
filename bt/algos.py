@@ -3493,15 +3493,24 @@ class ReplayTransactions(Algo):
     bar. To replay the entire blotter, run this Algo on every bar before any
     scheduling Algo that could skip it.
 
+    ``Backtest`` starts its timeline with a reference row one day before the data,
+    and Algos do not run on that row. Fills dated on or before it are left out
+    unless ``include_prior`` is True.
+
     Args:
         * transactions (str): key for the blotter, indexed by Date and Security
           with quantity and price columns, as returned by Result.get_transactions.
+        * include_prior (bool): Whether ``Backtest`` replays those prior fills on the
+          first bar of the data, for example to start from existing positions. They
+          trade at their recorded prices, so a prior fill with price ``None``
+          raises ValueError instead of trading at the first bar's price.
 
     """
 
-    def __init__(self, transactions):
+    def __init__(self, transactions, include_prior=False):
         super().__init__()
         self.transactions = transactions
+        self.include_prior = include_prior
 
     def __call__(self, target):
         timeline = target.data.index
@@ -3516,7 +3525,15 @@ class ReplayTransactions(Algo):
         # Get the transactions since the last update
         all_transactions = target.get_data(self.transactions)
         timestamps = _localize_dates_like(all_transactions.index.get_level_values("Date"), end)
-        transactions = all_transactions[(timestamps > start) & (timestamps <= end)]
+        selected = (timestamps > start) & (timestamps <= end)
+        # Backtest's reference row has no prices, and Algos do not run on it.
+        if getattr(self, "include_prior", False) and index == 1 and target._original_data.iloc[0].isna().all():
+            prior = timestamps <= start
+            fills = all_transactions[prior]
+            if any(price is None and not _transaction_quantity_is_noop(quantity) for quantity, price in zip(fills["quantity"], fills["price"])):
+                raise ValueError("Transactions dated before the first bar need a price")
+            selected |= prior
+        transactions = all_transactions[selected]
         for security, quantity, price in _preflight_transactions(target, transactions):
             c = _resolve_transaction_security(target, security)
             c.transact(quantity, price=price, update=False)
