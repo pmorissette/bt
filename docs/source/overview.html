@@ -4086,6 +4086,9 @@ backtester.</p>
 <dt class="sig sig-object py" id="bt.core.StrategyBase.set_commissions">
 <span class="sig-name descname"><span class="pre">set_commissions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fn</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#bt.core.StrategyBase.set_commissions" title="Link to this definition">¶</a></dt>
 <dd><p>Set commission (transaction fee) function.</p>
+<p>Call this on the root strategy to update every live and paper
+portfolio. Calling it on a child does not update copies of that
+child in its ancestors’ paper portfolios.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>fn</strong> (<em>fn</em><em>(</em><em>quantity</em><em>, </em><em>price</em><em>)</em>) – Function used to determine commission
