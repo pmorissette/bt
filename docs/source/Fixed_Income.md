@@ -24,7 +24,7 @@ The notebook contains the following parts:
 1. **Market data generation**
 
    1. Rolling series of government bonds
-   1. Corporate bonds with spreads driven by a common factor
+   1. Corporate bonds with spreads driven by a common factor and bond-specific shocks
 
 1. **Example 1: Basic Strategies**
 
@@ -36,7 +36,7 @@ The notebook contains the following parts:
    1. One strategy buys the top N bonds, by yield
    1. Another strategy sells the bottom N bonds, by yield
    1. Parent strategy gives 50% weight to each of the above
-   1. Add hedges of remaining interest rates risk with the on-the-run government bond
+   1. Hedge remaining interest-rate risk with the on-the-run government bond at monthly rebalances. Risk can drift between rebalances.
 
 ## Setup
 
@@ -64,7 +64,7 @@ def pvbp( y, ttm, coupon ):
 def censor( data, ref_data ):    
     for bond in data:
         data.loc[ (data.index > ref_data['mat_date'][bond]) | (data.index < ref_data['issue_date'][bond]), bond] = np.nan
-    return data.ffill(limit=1,axis=0) # Because bonds might mature during a gap in the index (i.e. on the weekend)    
+    return data.astype(float).ffill(limit=1, axis=0)  # Bonds can mature between trading days.
 ```
 
 ```python
@@ -150,6 +150,7 @@ corp_betas_raw = np.random.normal( 1, 0.5, len(corp_data) )
 corp_factor_vol = 0.5
 corp_idio_vol = 0.5
 corp_factor_ts = np.cumsum( np.random.normal( 0, corp_factor_vol/np.sqrt(252), len(timeline))).reshape(-1,1)
+# Draw an independent shock for each bond on each business day.
 corp_idio_ts = np.cumsum( np.random.normal( 0, corp_idio_vol/np.sqrt(252), (len(timeline), n_corp)), axis=0)
 corp_spread = corp_spread_initial + np.multiply( corp_factor_ts, corp_betas_raw ) + corp_idio_ts
 corp_yield = govt_yield_ts + corp_spread
@@ -496,14 +497,14 @@ height: 397px
 
 ```python
 # Total bid/offer paid (same for both strategies)
-pd.DataFrame( {'base_pvbp':base_test.strategy.bidoffers_paid, 
-               'hedged_pvbp':hedge_test.strategy.bidoffers_paid }).cumsum().dropna().plot();
+pd.DataFrame({'base': base_test.strategy.bidoffers_paid,
+              'hedged': hedge_test.strategy.bidoffers_paid}).cumsum().dropna().plot(ylabel='Cumulative bid/offer paid');
 ```
 
 ```{image} _static/Fixed_Income_15_0.png
 ---
 class: pynb
-width: 561px
+width: 581px
 height: 432px
 ---
 ```
