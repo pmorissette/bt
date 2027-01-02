@@ -8,6 +8,7 @@ import numbers
 import operator
 import random
 import re
+from collections import defaultdict, deque
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
@@ -3973,8 +3974,8 @@ class TaxLiabilities(Algo):
         self._long_term_carryforward = 0.0
         # calendar year -> loss already deducted from ordinary income
         self._deducted = {}
-        # security node -> list of open lots, oldest first: [date, signed quantity, price]
-        self._lots = {}
+        # security node -> deque of open lots, oldest first: [date, signed quantity, price]
+        self._lots = defaultdict(deque)
         self._last_date = None
         # security node -> (position, bid/offer paid, split quantity) on the last run's bar when it ran
         self._last_seen = {}
@@ -3995,7 +3996,7 @@ class TaxLiabilities(Algo):
 
     def _process_trade(self, security, date, quantity, price, multiplier):
         """Apply one trade to the open lots and return its realized (short_term, long_term) gain."""
-        lots = self._lots.setdefault(security, [])
+        lots = self._lots[security]
         short_term = 0.0
         long_term = 0.0
         remaining = quantity
@@ -4015,7 +4016,7 @@ class TaxLiabilities(Algo):
             lots[0][1] -= direction * closed
             remaining += direction * closed
             if is_zero(lots[0][1]):
-                lots.pop(0)
+                lots.popleft()
 
         # whatever is left opens a new lot
         if not is_zero(remaining):
