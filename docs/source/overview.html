@@ -385,6 +385,8 @@ their current weights.</p>
 clears all target weights. For example, if a stock strategy has two
 target entries and a 40% limit, a following <code class="docutils literal notranslate"><span class="pre">Rebalance</span></code> closes its
 existing positions and leaves it in cash.</p>
+<p>When narrow floating-point weights are promoted, a budget within their
+rounding precision is normalized to one before applying the cap.</p>
 <p>See ffn’s limit_weights for more information.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
