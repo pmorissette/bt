@@ -19,7 +19,7 @@ import pandas as pd
 import sklearn.covariance
 
 import bt
-from bt.core import Algo, AlgoStack, SecurityBase, _promote_narrow_float, is_zero
+from bt.core import Algo, AlgoStack, SecurityBase, _promote_narrow_float, _require_custom_fill_tracking, is_zero
 
 _DEFAULT_LOOKBACK = pd.DateOffset(months=3)
 _DEFAULT_LAG = pd.DateOffset(days=0)
@@ -3458,6 +3458,8 @@ def _preflight_transactions(target, transactions):
         price = transaction["price"]
         if not _transaction_quantity_is_noop(quantity) and price is not None:
             _validate_transaction_price(price)
+            # Lazy securities inherit the strategy's setup when first traded.
+            _require_custom_fill_tracking(target.children.get(security, target)._bidoffer_set)
             price = float(price)
         prepared.append((security, float(quantity), price))
     return prepared
@@ -3481,6 +3483,8 @@ class ReplayTransactions(Algo):
     columns in the target's market-data universe.
     The selected batch is validated before dispatch so an invalid target,
     actionable quantity, or required custom price cannot partially replay it.
+    A batch requiring bid/offer tracking is rejected before any fill if
+    tracking is not enabled.
 
     Pass the blotter under its name in ``Backtest(additional_data=...)``.
     For fills at explicit prices, include ``"bidoffer": {}`` in the additional
@@ -3538,6 +3542,8 @@ class SimulateRFQTransactions(Algo):
     available columns in the target's market-data universe.
     Returned batches are validated before dispatch so an invalid target,
     actionable quantity, or required custom price cannot partially execute them.
+    A batch requiring bid/offer tracking is rejected before any fill if
+    tracking is not enabled.
 
     Pass the requests under their name in ``Backtest(additional_data=...)``.
     Each call sends the model requests dated after the previous market bar

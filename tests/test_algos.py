@@ -7644,6 +7644,49 @@ def test_replayed_transactions_preflight_complete_batch(
 
 
 @pytest.mark.parametrize("algo_name", ["replay", "rfq"])
+@pytest.mark.parametrize(
+    ("tracking", "quantity"),
+    [(False, 1.0), (False, 0.0), (True, 1.0)],
+    ids=["tracking-missing", "noop", "tracking-enabled"],
+)
+def test_replayed_transactions_preflight_custom_price_tracking(algo_name, tracking, quantity):
+    date = pd.Timestamp("2010-01-01")
+    data = pd.DataFrame({"x": [100.0], "y": [100.0]}, index=[date])
+    transactions = pd.DataFrame(
+        [(date, "x", 1.0, None), (date, "y", quantity, 99.0)],
+        columns=["Date", "Security", "quantity", "price"],
+        dtype=object,
+    ).set_index(["Date", "Security"])
+    if algo_name == "replay":
+        algo = algos.ReplayTransactions("transactions")
+        additional_data = {"transactions": transactions}
+    else:
+        algo = algos.SimulateRFQTransactions("rfqs", lambda rfqs, target: transactions.loc[rfqs.index])
+        additional_data = {"rfqs": transactions.drop(columns="price")}
+    if tracking:
+        additional_data["bidoffer"] = {}
+
+    strategy = bt.Strategy("strategy", children=[bt.Security(name, lazy_add=True) for name in ("x", "y")])
+    strategy.setup(data, **additional_data)
+    strategy.adjust(1000.0)
+    strategy.update(date)
+
+    if not tracking and quantity:
+        original_lazy_child = strategy._lazy_children["x"]
+        with pytest.raises(ValueError, match="bidoffer"):
+            algo(strategy)
+
+        assert (strategy.capital, set(strategy.children)) == (1000.0, set())
+        assert strategy._lazy_children["x"] is original_lazy_child
+        assert strategy.value == 1000.0
+    else:
+        assert algo(strategy)
+        assert strategy["x"].position == 1.0
+        assert strategy["y"].position == quantity
+        assert strategy.capital == 900.0 - 99.0 * quantity
+
+
+@pytest.mark.parametrize("algo_name", ["replay", "rfq"])
 @pytest.mark.parametrize("input_kind", ["market-price", "decimal-quantity", "decimal-price"])
 def test_replayed_transactions_normalize_numeric_inputs(algo_name, input_kind):
     from decimal import Decimal

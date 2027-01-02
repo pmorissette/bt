@@ -51,6 +51,11 @@ def _promote_narrow_float(value):
 _CUSTOM_FILL_SCALAR_TYPES = (int, float, np.float16, np.float32, *(np.dtype(code).type for code in np.typecodes["AllInteger"]))
 
 
+def _require_custom_fill_tracking(bidoffer_set):
+    if not bidoffer_set:
+        raise ValueError('Cannot transact at custom prices when "bidoffer" has not been passed during setup to enable bid-offer tracking.')
+
+
 def _custom_fill_commission_price(price, multiplier):
     narrow = (np.float16, np.float32)
     price_type, multiplier_type = type(price), type(multiplier)
@@ -2231,8 +2236,8 @@ class SecurityBase(Node):
         if is_zero(q) or np.isnan(q):
             return
 
-        if price is not None and not self._bidoffer_set:
-            raise ValueError('Cannot transact at custom prices when "bidoffer" has not been passed during setup to enable bid-offer tracking.')
+        if price is not None:
+            _require_custom_fill_tracking(self._bidoffer_set)
 
         # A rejected trade must not expose a partial position or accounting update.
         full_outlay, outlay, fee, bidoffer = self.outlay(q, p=price)
