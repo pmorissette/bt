@@ -8,7 +8,7 @@ import numbers
 import operator
 import random
 import re
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
@@ -3975,7 +3975,7 @@ class TaxLiabilities(Algo):
         # calendar year -> loss already deducted from ordinary income
         self._deducted = {}
         # security node -> deque of open lots, oldest first: [date, signed quantity, price]
-        self._lots = defaultdict(deque)
+        self._lots = {}
         self._last_date = None
         # security node -> (position, bid/offer paid, split quantity) on the last run's bar when it ran
         self._last_seen = {}
@@ -3996,7 +3996,12 @@ class TaxLiabilities(Algo):
 
     def _process_trade(self, security, date, quantity, price, multiplier):
         """Apply one trade to the open lots and return its realized (short_term, long_term) gain."""
-        lots = self._lots[security]
+        lots = self._lots.get(security)
+        if lots is None:
+            lots = self._lots[security] = deque()
+        elif isinstance(lots, list):
+            # Strategies saved before the FIFO queue change hold lists.
+            lots = self._lots[security] = deque(lots)
         short_term = 0.0
         long_term = 0.0
         remaining = quantity
