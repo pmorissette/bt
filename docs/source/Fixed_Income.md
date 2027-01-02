@@ -24,7 +24,7 @@ The notebook contains the following parts:
 1. **Market data generation**
 
    1. Rolling series of government bonds
-   1. Corporate bonds with spreads driven by a common factor
+   1. Corporate bonds with spreads driven by a common factor and bond-specific shocks
 
 1. **Example 1: Basic Strategies**
 
@@ -36,7 +36,7 @@ The notebook contains the following parts:
    1. One strategy buys the top N bonds, by yield
    1. Another strategy sells the bottom N bonds, by yield
    1. Parent strategy gives 50% weight to each of the above
-   1. Add hedges of remaining interest rates risk with the on-the-run government bond
+   1. Hedge remaining interest-rate risk with the on-the-run government bond at monthly rebalances. Risk can drift between rebalances.
 
 ## Setup
 
@@ -64,7 +64,7 @@ def pvbp( y, ttm, coupon ):
 def censor( data, ref_data ):    
     for bond in data:
         data.loc[ (data.index > ref_data['mat_date'][bond]) | (data.index < ref_data['issue_date'][bond]), bond] = np.nan
-    return data.ffill(limit=1,axis=0) # Because bonds might mature during a gap in the index (i.e. on the weekend)    
+    return data.astype(float).ffill(limit=1, axis=0)  # Bonds can mature between trading days.
 ```
 
 ```python
@@ -128,15 +128,6 @@ govt_pvbp[ govt_ttm <= 0 ] = 0.
 govt_pvbp = censor(govt_pvbp, govt_data)
 ```
 
-```{code-block} text
----
-class: pynb-result
----
-/opt/homebrew/lib/python3.9/site-packages/IPython/core/interactiveshell.py:3397: FutureWarning: Units 'M', 'Y' and 'y' do not represent unambiguous timedelta values and will be removed in a future version
-  exec(code_obj, self.user_global_ns, self.user_ns)
-
-```
-
 ```python
 # Corporate Bonds: Create synthetic data for a universe of corporate bonds
 
@@ -159,7 +150,8 @@ corp_betas_raw = np.random.normal( 1, 0.5, len(corp_data) )
 corp_factor_vol = 0.5
 corp_idio_vol = 0.5
 corp_factor_ts = np.cumsum( np.random.normal( 0, corp_factor_vol/np.sqrt(252), len(timeline))).reshape(-1,1)
-corp_idio_ts = np.cumsum( np.random.normal( 0, corp_idio_vol/np.sqrt(252), len(timeline))).reshape(-1,1)
+# Draw an independent shock for each bond on each business day.
+corp_idio_ts = np.cumsum( np.random.normal( 0, corp_idio_vol/np.sqrt(252), (len(timeline), n_corp)), axis=0)
 corp_spread = corp_spread_initial + np.multiply( corp_factor_ts, corp_betas_raw ) + corp_idio_ts
 corp_yield = govt_yield_ts + corp_spread
 corp_yield = pd.DataFrame(  columns = corp_data.index, index=timeline, data = corp_yield )
@@ -186,15 +178,6 @@ corp_bidoffer = -bidoffer_bps * corp_pvbp
 corp_betas = pd.DataFrame( columns = corp_data.index, index=timeline )
 corp_betas.loc[:,:] = corp_betas_raw
 corp_betas = censor(corp_betas, corp_data)
-```
-
-```{code-block} text
----
-class: pynb-result
----
-/opt/homebrew/lib/python3.9/site-packages/IPython/core/interactiveshell.py:3397: FutureWarning: Units 'M', 'Y' and 'y' do not represent unambiguous timedelta values and will be removed in a future version
-  exec(code_obj, self.user_global_ns, self.user_ns)
-
 ```
 
 ## Example 1: Basic Strategies
@@ -289,102 +272,102 @@ out = bt.run( base_test, hedge_test )
 ---
 class: pynb-result
 ---
-Strategy BaseStrategy : 2020-01-01 00:00:00.	Notional:  1000000,	 Value: -1644,	 Price: 99.8356
-Risk: 	PVBP: -658,	 Beta: -659
-Strategy BaseStrategy : 2020-02-03 00:00:00.	Notional:  1000000,	 Value: -6454,	 Price: 99.3546
-Risk: 	PVBP: -642,	 Beta: -643
-Strategy BaseStrategy : 2020-03-02 00:00:00.	Notional:  1000000,	 Value: -26488,	 Price: 97.3512
-Risk: 	PVBP: -611,	 Beta: -613
-Strategy BaseStrategy : 2020-04-01 00:00:00.	Notional:  1000000,	 Value: -20295,	 Price: 97.9705
-Risk: 	PVBP: -607,	 Beta: -608
-Strategy BaseStrategy : 2020-05-01 00:00:00.	Notional:  1000000,	 Value: -43692,	 Price: 95.6308
-Risk: 	PVBP: -573,	 Beta: -574
-Strategy BaseStrategy : 2020-06-01 00:00:00.	Notional:  1000000,	 Value: -41095,	 Price: 95.8905
-Risk: 	PVBP: -566,	 Beta: -566
-Strategy BaseStrategy : 2020-07-01 00:00:00.	Notional:  1000000,	 Value: -15724,	 Price: 98.4985
-Risk: 	PVBP: -609,	 Beta: -608
-Strategy BaseStrategy : 2020-08-03 00:00:00.	Notional:  1000000,	 Value: -22308,	 Price: 97.8400
-Risk: 	PVBP: -587,	 Beta: -594
-Strategy BaseStrategy : 2020-09-01 00:00:00.	Notional:  1000000,	 Value: 12832,	 Price: 101.4263
-Risk: 	PVBP: -644,	 Beta: -650
-Strategy BaseStrategy : 2020-10-01 00:00:00.	Notional:  1000000,	 Value: 35263,	 Price: 103.6965
-Risk: 	PVBP: -683,	 Beta: -680
-Strategy BaseStrategy : 2020-11-02 00:00:00.	Notional:  1000000,	 Value: 3702,	 Price: 100.5404
-Risk: 	PVBP: -638,	 Beta: -646
-Strategy BaseStrategy : 2020-12-01 00:00:00.	Notional:  1000000,	 Value: -18534,	 Price: 98.3168
-Risk: 	PVBP: -606,	 Beta: -613
-Strategy BaseStrategy : 2021-01-01 00:00:00.	Notional:  1000000,	 Value: -11054,	 Price: 99.0648
-Risk: 	PVBP: -603,	 Beta: -609
-Strategy BaseStrategy : 2021-02-01 00:00:00.	Notional:  1000000,	 Value: -16424,	 Price: 98.5537
-Risk: 	PVBP: -602,	 Beta: -609
-Strategy BaseStrategy : 2021-03-01 00:00:00.	Notional:  1000000,	 Value: -34462,	 Price: 96.6943
-Risk: 	PVBP: -603,	 Beta: -586
-Strategy BaseStrategy : 2021-04-01 00:00:00.	Notional:  1000000,	 Value: -23533,	 Price: 97.7872
-Risk: 	PVBP: -603,	 Beta: -586
-Strategy BaseStrategy : 2021-05-03 00:00:00.	Notional:  1000000,	 Value: -27024,	 Price: 97.4381
-Risk: 	PVBP: -590,	 Beta: -574
-Strategy BaseStrategy : 2021-06-01 00:00:00.	Notional:  1000000,	 Value: -50723,	 Price: 95.0682
-Risk: 	PVBP: -558,	 Beta: -541
-Strategy BaseStrategy : 2021-07-01 00:00:00.	Notional:  1000000,	 Value: -52714,	 Price: 94.8690
-Risk: 	PVBP: -547,	 Beta: -528
-Strategy BaseStrategy : 2021-08-02 00:00:00.	Notional:  1000000,	 Value: -53039,	 Price: 94.8067
-Risk: 	PVBP: -550,	 Beta: -531
-Strategy BaseStrategy : 2021-09-01 00:00:00.	Notional:  1000000,	 Value: -39027,	 Price: 96.2079
-Risk: 	PVBP: -550,	 Beta: -524
-Strategy BaseStrategy : 2021-10-01 00:00:00.	Notional:  1000000,	 Value: -2051,	 Price: 99.9002
-Risk: 	PVBP: -588,	 Beta: -561
-Strategy BaseStrategy : 2021-11-01 00:00:00.	Notional:  1000000,	 Value: -8616,	 Price: 99.2438
-Risk: 	PVBP: -573,	 Beta: -544
-Strategy BaseStrategy : 2021-12-01 00:00:00.	Notional:  1000000,	 Value: 53520,	 Price: 105.6538
-Risk: 	PVBP: -656,	 Beta: -623
-Strategy HedgedStrategy : 2020-01-01 00:00:00.	Notional:  1000000,	 Value: -1644,	 Price: 99.8356
+Strategy BaseStrategy : 2020-01-01 00:00:00.	Notional:  1000000,	 Value: -1642,	 Price: 99.8358
+Risk: 	PVBP: -657,	 Beta: -659
+Strategy BaseStrategy : 2020-02-03 00:00:00.	Notional:  1000000,	 Value: 5882,	 Price: 100.5882
+Risk: 	PVBP: -654,	 Beta: -655
+Strategy BaseStrategy : 2020-03-02 00:00:00.	Notional:  1000000,	 Value: -957,	 Price: 99.9043
+Risk: 	PVBP: -637,	 Beta: -638
+Strategy BaseStrategy : 2020-04-01 00:00:00.	Notional:  1000000,	 Value: 7931,	 Price: 100.7931
+Risk: 	PVBP: -636,	 Beta: -636
+Strategy BaseStrategy : 2020-05-01 00:00:00.	Notional:  1000000,	 Value: -3878,	 Price: 99.6122
+Risk: 	PVBP: -613,	 Beta: -613
+Strategy BaseStrategy : 2020-06-01 00:00:00.	Notional:  1000000,	 Value: -9399,	 Price: 99.0601
+Risk: 	PVBP: -597,	 Beta: -596
+Strategy BaseStrategy : 2020-07-01 00:00:00.	Notional:  1000000,	 Value: 7785,	 Price: 100.8171
+Risk: 	PVBP: -633,	 Beta: -630
+Strategy BaseStrategy : 2020-08-03 00:00:00.	Notional:  1000000,	 Value: 6192,	 Price: 100.6578
+Risk: 	PVBP: -616,	 Beta: -623
+Strategy BaseStrategy : 2020-09-01 00:00:00.	Notional:  1000000,	 Value: 28717,	 Price: 102.9717
+Risk: 	PVBP: -661,	 Beta: -667
+Strategy BaseStrategy : 2020-10-01 00:00:00.	Notional:  1000000,	 Value: 58345,	 Price: 105.9716
+Risk: 	PVBP: -709,	 Beta: -707
+Strategy BaseStrategy : 2020-11-02 00:00:00.	Notional:  1000000,	 Value: 23413,	 Price: 102.4784
+Risk: 	PVBP: -658,	 Beta: -666
+Strategy BaseStrategy : 2020-12-01 00:00:00.	Notional:  1000000,	 Value: 3171,	 Price: 100.4541
+Risk: 	PVBP: -627,	 Beta: -634
+Strategy BaseStrategy : 2021-01-01 00:00:00.	Notional:  1000000,	 Value: 18170,	 Price: 101.9540
+Risk: 	PVBP: -631,	 Beta: -637
+Strategy BaseStrategy : 2021-02-01 00:00:00.	Notional:  1000000,	 Value: 22566,	 Price: 102.4296
+Risk: 	PVBP: -640,	 Beta: -646
+Strategy BaseStrategy : 2021-03-01 00:00:00.	Notional:  1000000,	 Value: 12534,	 Price: 101.3834
+Risk: 	PVBP: -654,	 Beta: -631
+Strategy BaseStrategy : 2021-04-01 00:00:00.	Notional:  1000000,	 Value: 15127,	 Price: 101.6426
+Risk: 	PVBP: -646,	 Beta: -623
+Strategy BaseStrategy : 2021-05-03 00:00:00.	Notional:  1000000,	 Value: 23177,	 Price: 102.4476
+Risk: 	PVBP: -645,	 Beta: -625
+Strategy BaseStrategy : 2021-06-01 00:00:00.	Notional:  1000000,	 Value: -7128,	 Price: 99.4171
+Risk: 	PVBP: -606,	 Beta: -586
+Strategy BaseStrategy : 2021-07-01 00:00:00.	Notional:  1000000,	 Value: -769,	 Price: 100.0531
+Risk: 	PVBP: -602,	 Beta: -581
+Strategy BaseStrategy : 2021-08-02 00:00:00.	Notional:  1000000,	 Value: 1754,	 Price: 100.3002
+Risk: 	PVBP: -609,	 Beta: -588
+Strategy BaseStrategy : 2021-09-01 00:00:00.	Notional:  1000000,	 Value: 7246,	 Price: 100.8495
+Risk: 	PVBP: -600,	 Beta: -572
+Strategy BaseStrategy : 2021-10-01 00:00:00.	Notional:  1000000,	 Value: 41667,	 Price: 104.2922
+Risk: 	PVBP: -642,	 Beta: -612
+Strategy BaseStrategy : 2021-11-01 00:00:00.	Notional:  1000000,	 Value: 36331,	 Price: 103.7586
+Risk: 	PVBP: -627,	 Beta: -597
+Strategy BaseStrategy : 2021-12-01 00:00:00.	Notional:  1000000,	 Value: 94185,	 Price: 109.7365
+Risk: 	PVBP: -714,	 Beta: -680
+Strategy HedgedStrategy : 2020-01-01 00:00:00.	Notional:  1000000,	 Value: -1642,	 Price: 99.8358
 Risk: 	PVBP: 0,	 Beta: -659
-Strategy HedgedStrategy : 2020-02-03 00:00:00.	Notional:  1000000,	 Value: -10996,	 Price: 98.9004
-Risk: 	PVBP: 0,	 Beta: -643
-Strategy HedgedStrategy : 2020-03-02 00:00:00.	Notional:  1000000,	 Value: -16765,	 Price: 98.3235
-Risk: 	PVBP: 0,	 Beta: -613
-Strategy HedgedStrategy : 2020-04-01 00:00:00.	Notional:  1000000,	 Value: -21649,	 Price: 97.8351
-Risk: 	PVBP: -0,	 Beta: -608
-Strategy HedgedStrategy : 2020-05-01 00:00:00.	Notional:  1000000,	 Value: -33399,	 Price: 96.6601
-Risk: 	PVBP: 0,	 Beta: -574
-Strategy HedgedStrategy : 2020-06-01 00:00:00.	Notional:  1000000,	 Value: -22927,	 Price: 97.7073
-Risk: 	PVBP: -0,	 Beta: -566
-Strategy HedgedStrategy : 2020-07-01 00:00:00.	Notional:  1000000,	 Value: -14965,	 Price: 98.5366
-Risk: 	PVBP: -0,	 Beta: -608
-Strategy HedgedStrategy : 2020-08-03 00:00:00.	Notional:  1000000,	 Value: 5092,	 Price: 100.5423
-Risk: 	PVBP: -0,	 Beta: -594
-Strategy HedgedStrategy : 2020-09-01 00:00:00.	Notional:  1000000,	 Value: 22278,	 Price: 102.2828
-Risk: 	PVBP: 0,	 Beta: -650
-Strategy HedgedStrategy : 2020-10-01 00:00:00.	Notional:  1000000,	 Value: 13903,	 Price: 101.4286
-Risk: 	PVBP: -0,	 Beta: -680
-Strategy HedgedStrategy : 2020-11-02 00:00:00.	Notional:  1000000,	 Value: 12081,	 Price: 101.2464
-Risk: 	PVBP: -0,	 Beta: -646
-Strategy HedgedStrategy : 2020-12-01 00:00:00.	Notional:  1000000,	 Value: 10531,	 Price: 101.0914
+Strategy HedgedStrategy : 2020-02-03 00:00:00.	Notional:  1000000,	 Value: 1345,	 Price: 100.1345
+Risk: 	PVBP: 0,	 Beta: -655
+Strategy HedgedStrategy : 2020-03-02 00:00:00.	Notional:  1000000,	 Value: 9039,	 Price: 100.9039
+Risk: 	PVBP: -0,	 Beta: -638
+Strategy HedgedStrategy : 2020-04-01 00:00:00.	Notional:  1000000,	 Value: 6385,	 Price: 100.6385
+Risk: 	PVBP: -0,	 Beta: -636
+Strategy HedgedStrategy : 2020-05-01 00:00:00.	Notional:  1000000,	 Value: 6777,	 Price: 100.6777
 Risk: 	PVBP: -0,	 Beta: -613
-Strategy HedgedStrategy : 2021-01-01 00:00:00.	Notional:  1000000,	 Value: 12144,	 Price: 101.2528
-Risk: 	PVBP: 0,	 Beta: -609
-Strategy HedgedStrategy : 2021-02-01 00:00:00.	Notional:  1000000,	 Value: 15903,	 Price: 101.6469
-Risk: 	PVBP: -0,	 Beta: -609
-Strategy HedgedStrategy : 2021-03-01 00:00:00.	Notional:  1000000,	 Value: 11958,	 Price: 101.2204
-Risk: 	PVBP: 0,	 Beta: -586
-Strategy HedgedStrategy : 2021-04-01 00:00:00.	Notional:  1000000,	 Value: 28170,	 Price: 102.8417
-Risk: 	PVBP: -0,	 Beta: -586
-Strategy HedgedStrategy : 2021-05-03 00:00:00.	Notional:  1000000,	 Value: 34561,	 Price: 103.4807
-Risk: 	PVBP: 0,	 Beta: -574
-Strategy HedgedStrategy : 2021-06-01 00:00:00.	Notional:  1000000,	 Value: 29233,	 Price: 102.9479
-Risk: 	PVBP: -0,	 Beta: -541
-Strategy HedgedStrategy : 2021-07-01 00:00:00.	Notional:  1000000,	 Value: 10323,	 Price: 101.0569
-Risk: 	PVBP: 0,	 Beta: -528
-Strategy HedgedStrategy : 2021-08-02 00:00:00.	Notional:  1000000,	 Value: 14539,	 Price: 101.4646
-Risk: 	PVBP: 0,	 Beta: -531
-Strategy HedgedStrategy : 2021-09-01 00:00:00.	Notional:  1000000,	 Value: 10754,	 Price: 101.0860
-Risk: 	PVBP: 0,	 Beta: -524
-Strategy HedgedStrategy : 2021-10-01 00:00:00.	Notional:  1000000,	 Value: 32502,	 Price: 103.2515
-Risk: 	PVBP: -0,	 Beta: -561
-Strategy HedgedStrategy : 2021-11-01 00:00:00.	Notional:  1000000,	 Value: 24506,	 Price: 102.4519
-Risk: 	PVBP: -0,	 Beta: -544
-Strategy HedgedStrategy : 2021-12-01 00:00:00.	Notional:  1000000,	 Value: 42093,	 Price: 104.2905
+Strategy HedgedStrategy : 2020-06-01 00:00:00.	Notional:  1000000,	 Value: 9680,	 Price: 100.9680
+Risk: 	PVBP: -0,	 Beta: -596
+Strategy HedgedStrategy : 2020-07-01 00:00:00.	Notional:  1000000,	 Value: 8498,	 Price: 100.8485
+Risk: 	PVBP: -0,	 Beta: -630
+Strategy HedgedStrategy : 2020-08-03 00:00:00.	Notional:  1000000,	 Value: 34572,	 Price: 103.4559
+Risk: 	PVBP: 0,	 Beta: -623
+Strategy HedgedStrategy : 2020-09-01 00:00:00.	Notional:  1000000,	 Value: 38273,	 Price: 103.8347
+Risk: 	PVBP: 0,	 Beta: -667
+Strategy HedgedStrategy : 2020-10-01 00:00:00.	Notional:  1000000,	 Value: 36276,	 Price: 103.6270
+Risk: 	PVBP: -0,	 Beta: -707
+Strategy HedgedStrategy : 2020-11-02 00:00:00.	Notional:  1000000,	 Value: 32210,	 Price: 103.2205
+Risk: 	PVBP: 0,	 Beta: -666
+Strategy HedgedStrategy : 2020-12-01 00:00:00.	Notional:  1000000,	 Value: 33297,	 Price: 103.3291
+Risk: 	PVBP: 0,	 Beta: -634
+Strategy HedgedStrategy : 2021-01-01 00:00:00.	Notional:  1000000,	 Value: 42225,	 Price: 104.2219
+Risk: 	PVBP: -0,	 Beta: -637
+Strategy HedgedStrategy : 2021-02-01 00:00:00.	Notional:  1000000,	 Value: 56170,	 Price: 105.6445
+Risk: 	PVBP: 0,	 Beta: -646
+Strategy HedgedStrategy : 2021-03-01 00:00:00.	Notional:  1000000,	 Value: 61123,	 Price: 106.1218
+Risk: 	PVBP: 0,	 Beta: -631
+Strategy HedgedStrategy : 2021-04-01 00:00:00.	Notional:  1000000,	 Value: 69444,	 Price: 106.9540
 Risk: 	PVBP: -0,	 Beta: -623
+Strategy HedgedStrategy : 2021-05-03 00:00:00.	Notional:  1000000,	 Value: 88081,	 Price: 108.8177
+Risk: 	PVBP: -0,	 Beta: -625
+Strategy HedgedStrategy : 2021-06-01 00:00:00.	Notional:  1000000,	 Value: 77864,	 Price: 107.7959
+Risk: 	PVBP: -0,	 Beta: -586
+Strategy HedgedStrategy : 2021-07-01 00:00:00.	Notional:  1000000,	 Value: 65869,	 Price: 106.5964
+Risk: 	PVBP: 0,	 Beta: -581
+Strategy HedgedStrategy : 2021-08-02 00:00:00.	Notional:  1000000,	 Value: 73389,	 Price: 107.3608
+Risk: 	PVBP: 0,	 Beta: -588
+Strategy HedgedStrategy : 2021-09-01 00:00:00.	Notional:  1000000,	 Value: 59194,	 Price: 105.9414
+Risk: 	PVBP: -0,	 Beta: -572
+Strategy HedgedStrategy : 2021-10-01 00:00:00.	Notional:  1000000,	 Value: 76998,	 Price: 107.7179
+Risk: 	PVBP: 0,	 Beta: -612
+Strategy HedgedStrategy : 2021-11-01 00:00:00.	Notional:  1000000,	 Value: 70100,	 Price: 107.0281
+Risk: 	PVBP: -0,	 Beta: -597
+Strategy HedgedStrategy : 2021-12-01 00:00:00.	Notional:  1000000,	 Value: 79176,	 Price: 108.0006
+Risk: 	PVBP: -0,	 Beta: -680
 
 ```
 
@@ -403,36 +386,36 @@ Annual risk-free rate considered: 0.00%
 Summary:
 Total Return      Sharpe  CAGR    Max Drawdown
 --------------  --------  ------  --------------
-2.34%               0.19  1.16%   -10.64%
+7.14%               0.53  3.50%   -7.69%
 
 Annualized Returns:
-mtd     3m     6m     ytd    1y     3y     5y    10y    incep.
-------  -----  -----  -----  -----  -----  ----  -----  --------
--3.06%  1.45%  8.12%  3.43%  3.43%  1.16%  -     -      1.16%
+mtd     3m     6m     ytd    1y     3y    5y    10y    incep.
+------  -----  -----  -----  -----  ----  ----  -----  --------
+-2.62%  2.03%  7.26%  5.00%  5.00%  -     -     -      3.50%
 
 Periodic:
         daily    monthly    yearly
 ------  -------  ---------  --------
-sharpe  0.19     0.18       0.38
-mean    1.38%    1.49%      1.19%
-vol     7.26%    8.35%      3.17%
-skew    0.16     0.75       -
-kurt    0.52     0.70       -
-best    1.59%    6.32%      3.43%
-worst   -1.44%   -3.29%     -1.05%
+sharpe  0.53     0.50       1.67
+mean    3.54%    3.72%      3.52%
+vol     6.69%    7.50%      2.10%
+skew    0.07     0.31       -
+kurt    0.54     0.64       -
+best    1.41%    5.73%      5.00%
+worst   -1.25%   -3.48%     2.03%
 
 Drawdowns:
-max      avg       # days
--------  ------  --------
--10.64%  -2.59%     79.22
+max     avg       # days
+------  ------  --------
+-7.69%  -1.36%     40.88
 
 Misc:
----------------  ------
-avg. up month    1.88%
-avg. down month  -1.63%
-up year %        50.00%
-12m up %         57.14%
----------------  ------
+---------------  -------
+avg. up month    1.55%
+avg. down month  -1.76%
+up year %        100.00%
+12m up %         61.54%
+---------------  -------
 
 ```
 
@@ -451,35 +434,35 @@ Annual risk-free rate considered: 0.00%
 Summary:
 Total Return      Sharpe  CAGR    Max Drawdown
 --------------  --------  ------  --------------
-3.51%               0.41  1.74%   -3.87%
+8.16%               1.25  4.00%   -2.84%
 
 Annualized Returns:
-mtd     3m      6m     ytd    1y     3y     5y    10y    incep.
-------  ------  -----  -----  -----  -----  ----  -----  --------
--0.47%  -0.30%  2.29%  2.46%  2.46%  1.74%  -     -      1.74%
+mtd    3m     6m     ytd    1y     3y    5y    10y    incep.
+-----  -----  -----  -----  -----  ----  ----  -----  --------
+0.10%  0.16%  1.26%  3.82%  3.82%  -     -     -      4.00%
 
 Periodic:
         daily    monthly    yearly
 ------  -------  ---------  --------
-sharpe  0.41     0.43       1.71
-mean    1.75%    1.81%      1.74%
-vol     4.26%    4.22%      1.02%
-skew    -0.17    0.67       -
-kurt    0.21     -0.46      -
-best    0.69%    2.82%      2.46%
-worst   -1.07%   -1.62%     1.02%
+sharpe  1.25     1.18       15.81
+mean    3.83%    3.98%      4.00%
+vol     3.06%    3.38%      0.25%
+skew    -0.07    0.40       -
+kurt    0.04     -0.31      -
+best    0.59%    2.51%      4.18%
+worst   -0.53%   -1.24%     3.82%
 
 Drawdowns:
 max     avg       # days
 ------  ------  --------
--3.87%  -1.02%     49.57
+-2.84%  -0.47%     24.52
 
 Misc:
 ---------------  -------
-avg. up month    1.25%
-avg. down month  -0.78%
+avg. up month    0.86%
+avg. down month  -0.72%
 up year %        100.00%
-12m up %         85.71%
+12m up %         100.00%
 ---------------  -------
 
 ```
@@ -492,8 +475,8 @@ pd.DataFrame( {'base':base_test.strategy.values, 'hedged':hedge_test.strategy.va
 ```{image} _static/Fixed_Income_13_0.png
 ---
 class: pynb
-width: 395px
-height: 262px
+width: 582px
+height: 432px
 ---
 ```
 
@@ -507,22 +490,22 @@ pd.DataFrame( {'base_pvbp':base_test.strategy.risks['pvbp'],
 ```{image} _static/Fixed_Income_14_0.png
 ---
 class: pynb
-width: 383px
-height: 248px
+width: 564px
+height: 397px
 ---
 ```
 
 ```python
 # Total bid/offer paid (same for both strategies)
-pd.DataFrame( {'base_pvbp':base_test.strategy.bidoffers_paid, 
-               'hedged_pvbp':hedge_test.strategy.bidoffers_paid }).cumsum().dropna().plot();
+pd.DataFrame({'base': base_test.strategy.bidoffers_paid,
+              'hedged': hedge_test.strategy.bidoffers_paid}).cumsum().dropna().plot(ylabel='Cumulative bid/offer paid');
 ```
 
 ```{image} _static/Fixed_Income_15_0.png
 ---
 class: pynb
-width: 383px
-height: 262px
+width: 581px
+height: 432px
 ---
 ```
 
@@ -637,100 +620,100 @@ class: pynb-result
 ---
 2020-01-01 00:00:00: End   BaseStrategy	Notional:  0,	 Value: 0,	 Price: 100.0000
 Risk: 	PVBP: 0,	 Beta: 0
-2020-02-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 3277,	 Price: 100.1639
-Risk: 	PVBP: 51,	 Beta: 41
-2020-03-02 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 7297,	 Price: 100.3649
-Risk: 	PVBP: 45,	 Beta: 34
-2020-04-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 9336,	 Price: 100.4668
-Risk: 	PVBP: 44,	 Beta: 34
-2020-05-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 13453,	 Price: 100.6727
-Risk: 	PVBP: 38,	 Beta: 28
-2020-06-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 15887,	 Price: 100.7943
-Risk: 	PVBP: 37,	 Beta: 26
-2020-07-01 00:00:00: End   BaseStrategy	Notional:  1800000,	 Value: 16024,	 Price: 100.8010
-Risk: 	PVBP: 39,	 Beta: 28
-2020-08-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 14785,	 Price: 100.7391
-Risk: 	PVBP: -152,	 Beta: -124
-2020-09-01 00:00:00: End   BaseStrategy	Notional:  1800000,	 Value: 30310,	 Price: 101.5550
-Risk: 	PVBP: -263,	 Beta: -204
-2020-10-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 35915,	 Price: 101.8430
-Risk: 	PVBP: -109,	 Beta: -53
-2020-11-02 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 37649,	 Price: 101.9297
-Risk: 	PVBP: -12,	 Beta: 36
-2020-12-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 39045,	 Price: 101.9995
-Risk: 	PVBP: -13,	 Beta: 34
-2021-01-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 40569,	 Price: 102.0758
-Risk: 	PVBP: -14,	 Beta: 31
-2021-02-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 41228,	 Price: 102.1094
-Risk: 	PVBP: -16,	 Beta: 27
-2021-03-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 38916,	 Price: 101.9868
-Risk: 	PVBP: -101,	 Beta: -47
-2021-04-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 40755,	 Price: 102.0788
-Risk: 	PVBP: 9,	 Beta: -31
-2021-05-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 43290,	 Price: 102.2055
-Risk: 	PVBP: -6,	 Beta: -43
-2021-06-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 35947,	 Price: 101.8384
-Risk: 	PVBP: -235,	 Beta: -91
-2021-07-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 35671,	 Price: 101.8246
-Risk: 	PVBP: -123,	 Beta: -129
-2021-08-02 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 37756,	 Price: 101.9288
-Risk: 	PVBP: 3,	 Beta: -29
-2021-09-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 38434,	 Price: 101.9627
-Risk: 	PVBP: -7,	 Beta: -43
-2021-10-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 37082,	 Price: 101.8966
-Risk: 	PVBP: 73,	 Beta: 19
-2021-11-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 39526,	 Price: 102.0187
-Risk: 	PVBP: 51,	 Beta: 53
-2021-12-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 29228,	 Price: 101.4826
-Risk: 	PVBP: 125,	 Beta: 97
+2020-02-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: -975,	 Price: 99.9512
+Risk: 	PVBP: 59,	 Beta: 46
+2020-03-02 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: -843,	 Price: 99.9579
+Risk: 	PVBP: 107,	 Beta: 100
+2020-04-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 3918,	 Price: 100.1959
+Risk: 	PVBP: 20,	 Beta: 24
+2020-05-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 9053,	 Price: 100.4526
+Risk: 	PVBP: 57,	 Beta: 44
+2020-06-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 7152,	 Price: 100.3576
+Risk: 	PVBP: 60,	 Beta: 41
+2020-07-01 00:00:00: End   BaseStrategy	Notional:  1800000,	 Value: 7154,	 Price: 100.3680
+Risk: 	PVBP: 62,	 Beta: 44
+2020-08-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 11645,	 Price: 100.5925
+Risk: 	PVBP: -121,	 Beta: -147
+2020-09-01 00:00:00: End   BaseStrategy	Notional:  1800000,	 Value: 14006,	 Price: 100.7196
+Risk: 	PVBP: -117,	 Beta: -62
+2020-10-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 8387,	 Price: 100.4236
+Risk: 	PVBP: -15,	 Beta: 54
+2020-11-02 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 17918,	 Price: 100.9002
+Risk: 	PVBP: 111,	 Beta: 214
+2020-12-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 22237,	 Price: 101.1162
+Risk: 	PVBP: 19,	 Beta: 83
+2021-01-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 26774,	 Price: 101.3430
+Risk: 	PVBP: -18,	 Beta: 108
+2021-02-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 21009,	 Price: 101.0516
+Risk: 	PVBP: 7,	 Beta: 149
+2021-03-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 20516,	 Price: 101.0315
+Risk: 	PVBP: -52,	 Beta: 117
+2021-04-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 28288,	 Price: 101.4201
+Risk: 	PVBP: 49,	 Beta: 104
+2021-05-03 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 33432,	 Price: 101.6773
+Risk: 	PVBP: -136,	 Beta: -116
+2021-06-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 41621,	 Price: 102.0868
+Risk: 	PVBP: 90,	 Beta: 190
+2021-07-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 49199,	 Price: 102.4657
+Risk: 	PVBP: 73,	 Beta: 164
+2021-08-02 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 59271,	 Price: 102.9861
+Risk: 	PVBP: -38,	 Beta: -5
+2021-09-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 64219,	 Price: 103.2335
+Risk: 	PVBP: 56,	 Beta: 54
+2021-10-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 60533,	 Price: 103.0452
+Risk: 	PVBP: 67,	 Beta: 67
+2021-11-01 00:00:00: End   BaseStrategy	Notional:  2000000,	 Value: 66319,	 Price: 103.3344
+Risk: 	PVBP: 23,	 Beta: 28
+2021-12-01 00:00:00: End   BaseStrategy	Notional:  1900000,	 Value: 46301,	 Price: 102.2952
+Risk: 	PVBP: 253,	 Beta: 210
 2020-01-01 00:00:00: End   HedgedStrategy	Notional:  0,	 Value: 0,	 Price: 100.0000
 Risk: 	PVBP: 0,	 Beta: 0
-2020-02-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 3277,	 Price: 100.1639
+2020-02-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: -975,	 Price: 99.9512
+Risk: 	PVBP: 0,	 Beta: 46
+2020-03-02 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: -2148,	 Price: 99.8926
+Risk: 	PVBP: 0,	 Beta: 100
+2020-04-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 4544,	 Price: 100.2272
+Risk: 	PVBP: 0,	 Beta: 24
+2020-05-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 9295,	 Price: 100.4647
+Risk: 	PVBP: 0,	 Beta: 44
+2020-06-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 6605,	 Price: 100.3302
 Risk: 	PVBP: 0,	 Beta: 41
-2020-03-02 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 6159,	 Price: 100.3079
-Risk: 	PVBP: 0,	 Beta: 34
-2020-04-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 9008,	 Price: 100.4504
-Risk: 	PVBP: 0,	 Beta: 34
-2020-05-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 12274,	 Price: 100.6137
-Risk: 	PVBP: 0,	 Beta: 28
-2020-06-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 14189,	 Price: 100.7094
-Risk: 	PVBP: 0,	 Beta: 26
-2020-07-01 00:00:00: End   HedgedStrategy	Notional:  1800000,	 Value: 15451,	 Price: 100.7752
-Risk: 	PVBP: 0,	 Beta: 28
-2020-08-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 12494,	 Price: 100.6273
-Risk: 	PVBP: 0,	 Beta: -124
-2020-09-01 00:00:00: End   HedgedStrategy	Notional:  1800000,	 Value: 23384,	 Price: 101.1967
-Risk: 	PVBP: 0,	 Beta: -204
-2020-10-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 16414,	 Price: 100.8372
-Risk: 	PVBP: -0,	 Beta: -53
-2020-11-02 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 22887,	 Price: 101.1609
-Risk: 	PVBP: 0,	 Beta: 36
-2020-12-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 24681,	 Price: 101.2506
-Risk: 	PVBP: 0,	 Beta: 34
-2021-01-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 26080,	 Price: 101.3205
-Risk: 	PVBP: -0,	 Beta: 31
-2021-02-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 26954,	 Price: 101.3647
-Risk: 	PVBP: 0,	 Beta: 27
-2021-03-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 25008,	 Price: 101.2611
-Risk: 	PVBP: 0,	 Beta: -47
-2021-04-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 27730,	 Price: 101.3972
-Risk: 	PVBP: 0,	 Beta: -31
-2021-05-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 30112,	 Price: 101.5163
-Risk: 	PVBP: 0,	 Beta: -43
-2021-06-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 22951,	 Price: 101.1582
-Risk: 	PVBP: -0,	 Beta: -91
-2021-07-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 15553,	 Price: 100.7884
-Risk: 	PVBP: 0,	 Beta: -129
-2021-08-02 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 18657,	 Price: 100.9436
-Risk: 	PVBP: 0,	 Beta: -29
-2021-09-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 19441,	 Price: 100.9827
-Risk: 	PVBP: 0,	 Beta: -43
-2021-10-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 17903,	 Price: 100.9072
-Risk: 	PVBP: 0,	 Beta: 19
-2021-11-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 20524,	 Price: 101.0383
-Risk: 	PVBP: 0,	 Beta: 53
-2021-12-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 14170,	 Price: 100.7071
-Risk: 	PVBP: 0,	 Beta: 97
+2020-07-01 00:00:00: End   HedgedStrategy	Notional:  1800000,	 Value: 8444,	 Price: 100.4371
+Risk: 	PVBP: 0,	 Beta: 44
+2020-08-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 10221,	 Price: 100.5259
+Risk: 	PVBP: 0,	 Beta: -147
+2020-09-01 00:00:00: End   HedgedStrategy	Notional:  1800000,	 Value: 8875,	 Price: 100.4558
+Risk: 	PVBP: -0,	 Beta: -62
+2020-10-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: -2330,	 Price: 99.8722
+Risk: 	PVBP: 0,	 Beta: 54
+2020-11-02 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 7866,	 Price: 100.3820
+Risk: 	PVBP: 0,	 Beta: 214
+2020-12-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 8601,	 Price: 100.4188
+Risk: 	PVBP: 0,	 Beta: 83
+2021-01-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 13318,	 Price: 100.6546
+Risk: 	PVBP: 0,	 Beta: 108
+2021-02-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 7829,	 Price: 100.3767
+Risk: 	PVBP: 0,	 Beta: 149
+2021-03-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 7171,	 Price: 100.3481
+Risk: 	PVBP: 0,	 Beta: 117
+2021-04-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 15399,	 Price: 100.7595
+Risk: 	PVBP: 0,	 Beta: 104
+2021-05-03 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 19742,	 Price: 100.9767
+Risk: 	PVBP: 0,	 Beta: -116
+2021-06-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 32171,	 Price: 101.5981
+Risk: 	PVBP: 0,	 Beta: 190
+2021-07-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 42478,	 Price: 102.1135
+Risk: 	PVBP: 0,	 Beta: 164
+2021-08-02 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 51944,	 Price: 102.6014
+Risk: 	PVBP: -0,	 Beta: -5
+2021-09-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 55676,	 Price: 102.7880
+Risk: 	PVBP: 0,	 Beta: 54
+2021-10-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 53540,	 Price: 102.6776
+Risk: 	PVBP: -0,	 Beta: 67
+2021-11-01 00:00:00: End   HedgedStrategy	Notional:  2000000,	 Value: 59487,	 Price: 102.9750
+Risk: 	PVBP: -0,	 Beta: 28
+2021-12-01 00:00:00: End   HedgedStrategy	Notional:  1900000,	 Value: 41227,	 Price: 102.0271
+Risk: 	PVBP: 0,	 Beta: 210
 
 ```
 
@@ -746,8 +729,8 @@ pd.DataFrame( {'base':base_test.strategy.values,
 ```{image} _static/Fixed_Income_18_0.png
 ---
 class: pynb
-width: 395px
-height: 266px
+width: 582px
+height: 434px
 ---
 ```
 
@@ -763,8 +746,8 @@ pd.DataFrame( {'base':base_test.strategy.risks['pvbp'],
 ```{image} _static/Fixed_Income_19_0.png
 ---
 class: pynb
-width: 383px
-height: 248px
+width: 564px
+height: 397px
 ---
 ```
 
@@ -780,8 +763,8 @@ pd.DataFrame( {'base':base_test.strategy.risks['beta'],
 ```{image} _static/Fixed_Income_20_0.png
 ---
 class: pynb
-width: 383px
-height: 248px
+width: 564px
+height: 397px
 ---
 ```
 
@@ -797,8 +780,8 @@ pd.DataFrame( {'base':base_test.strategy.prices,
 ```{image} _static/Fixed_Income_21_0.png
 ---
 class: pynb
-width: 377px
-height: 262px
+width: 565px
+height: 432px
 ---
 ```
 
@@ -848,97 +831,97 @@ out.get_transactions('HedgedBacktest').head(20)
     </tr>
     <tr>
       <th>corp0001</th>
-      <td>0.991417</td>
+      <td>0.991338</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0002</th>
-      <td>1.016553</td>
+      <td>1.016239</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0005</th>
-      <td>1.035779</td>
+      <td>1.035342</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0009</th>
-      <td>1.014195</td>
+      <td>1.013186</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0015</th>
-      <td>0.849097</td>
+      <td>0.846793</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0017</th>
-      <td>1.018107</td>
+      <td>1.017761</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0018</th>
-      <td>1.009549</td>
+      <td>1.008529</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0019</th>
-      <td>0.908531</td>
+      <td>0.908646</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0023</th>
-      <td>1.216847</td>
+      <td>1.21277</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0024</th>
-      <td>1.094375</td>
+      <td>1.093793</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0025</th>
-      <td>1.054762</td>
+      <td>1.049993</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0030</th>
-      <td>0.888091</td>
+      <td>0.880586</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0032</th>
-      <td>1.086487</td>
+      <td>1.083308</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0035</th>
-      <td>0.996676</td>
+      <td>0.996164</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0036</th>
-      <td>1.070212</td>
+      <td>1.069001</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0037</th>
-      <td>0.992530</td>
+      <td>0.992132</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0044</th>
-      <td>0.959150</td>
+      <td>0.959366</td>
       <td>100000.0</td>
     </tr>
     <tr>
       <th>corp0048</th>
-      <td>0.987408</td>
+      <td>0.981242</td>
       <td>-100000.0</td>
     </tr>
     <tr>
       <th>corp0049</th>
-      <td>1.016879</td>
+      <td>1.017701</td>
       <td>-100000.0</td>
     </tr>
   </tbody>
