@@ -452,6 +452,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">operator</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">random</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">deque</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
@@ -4626,7 +4627,7 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">_long_term_carryforward</span> <span class="o">=</span> <span class="mf">0.0</span>
         <span class="c1"># calendar year -&gt; loss already deducted from ordinary income</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_deducted</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="c1"># security node -&gt; list of open lots, oldest first: [date, signed quantity, price]</span>
+        <span class="c1"># security node -&gt; deque of open lots, oldest first: [date, signed quantity, price]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_lots</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_last_date</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># security node -&gt; (position, bid/offer paid, split quantity) on the last run's bar when it ran</span>
@@ -4648,7 +4649,12 @@ window.runMermaid = runMermaid;</script>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_process_trade</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">security</span><span class="p">,</span> <span class="n">date</span><span class="p">,</span> <span class="n">quantity</span><span class="p">,</span> <span class="n">price</span><span class="p">,</span> <span class="n">multiplier</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Apply one trade to the open lots and return its realized (short_term, long_term) gain."""</span>
-        <span class="n">lots</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_lots</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">security</span><span class="p">,</span> <span class="p">[])</span>
+        <span class="n">lots</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_lots</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">security</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">lots</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lots</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_lots</span><span class="p">[</span><span class="n">security</span><span class="p">]</span> <span class="o">=</span> <span class="n">deque</span><span class="p">()</span>
+        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">lots</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+            <span class="c1"># Strategies saved before the FIFO queue change hold lists.</span>
+            <span class="n">lots</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_lots</span><span class="p">[</span><span class="n">security</span><span class="p">]</span> <span class="o">=</span> <span class="n">deque</span><span class="p">(</span><span class="n">lots</span><span class="p">)</span>
         <span class="n">short_term</span> <span class="o">=</span> <span class="mf">0.0</span>
         <span class="n">long_term</span> <span class="o">=</span> <span class="mf">0.0</span>
         <span class="n">remaining</span> <span class="o">=</span> <span class="n">quantity</span>
@@ -4668,7 +4674,7 @@ window.runMermaid = runMermaid;</script>
             <span class="n">lots</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">-=</span> <span class="n">direction</span> <span class="o">*</span> <span class="n">closed</span>
             <span class="n">remaining</span> <span class="o">+=</span> <span class="n">direction</span> <span class="o">*</span> <span class="n">closed</span>
             <span class="k">if</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">lots</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">1</span><span class="p">]):</span>
-                <span class="n">lots</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+                <span class="n">lots</span><span class="o">.</span><span class="n">popleft</span><span class="p">()</span>
 
         <span class="c1"># whatever is left opens a new lot</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">is_zero</span><span class="p">(</span><span class="n">remaining</span><span class="p">):</span>
