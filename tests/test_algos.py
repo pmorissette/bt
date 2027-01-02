@@ -3721,6 +3721,18 @@ def test_stat_multi_period_return_offset_publication():
     assert strategy.temp["stat"]["a"] == pytest.approx(0.1)
 
 
+def test_stat_total_return_rejects_inverted_window():
+    dates = pd.date_range("2020-01-01", periods=3)
+    strategy = bt.Strategy("s")
+    strategy.setup(pd.DataFrame({"a": 100.0}, index=dates))
+    strategy.update(dates[-1])
+    strategy.temp.update(selected=["a"], stat="previous")
+
+    with pytest.raises(IndexError):
+        algos.StatTotalReturn(pd.DateOffset(days=-1))(strategy)
+    assert strategy.temp["stat"] == "previous"
+
+
 def test_stat_multi_period_return_preserves_first_failure():
     dates = pd.date_range("2020-01-01", periods=3)
     strategy = bt.Strategy("s")
@@ -10276,7 +10288,8 @@ def test_limit_weights_narrow_float_weights_and_limits(weights, limit):
     assert algo(s)
     out = s.temp["weights"]
     limit_f64 = float(limit[()]) if isinstance(limit, np.ndarray) else float(limit)
-    reference = bt.ffn.limit_weights(pd.Series({k: float(v) for k, v in weights.items()}, dtype=float), limit_f64)
+    promoted = pd.Series({k: float(v) for k, v in weights.items()}, dtype=float)
+    reference = bt.ffn.limit_weights(promoted / promoted.sum(), limit_f64)
     assert out.to_dict() == pytest.approx(reference.to_dict(), abs=1e-12)
     for k in weights.keys():
         assert float(out[k]) <= limit_f64 + 1e-15
@@ -10291,6 +10304,59 @@ def test_limit_weights_promotes_object_series_with_narrow_values():
     out = strategy.temp["weights"]
     assert float(out["a"]) <= 0.6
     pd.testing.assert_series_equal(out, bt.ffn.limit_weights(weights.astype(float), 0.6))
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        {"a": np.float16(0.8), "b": np.float16(0.2)},
+        pd.Series({"a": 0.8, "b": 0.2}, dtype=np.float16),
+        pd.Series({"a": np.array(0.8, dtype=np.float16), "b": 0.2}, dtype=object),
+    ],
+)
+def test_limit_weights_restores_budget_lost_to_narrow_rounding(weights):
+    strategy = bt.Strategy("s")
+    strategy.temp["weights"] = weights
+
+    assert algos.LimitWeights(0.6)(strategy)
+
+    assert strategy.temp["weights"].to_dict() == pytest.approx({"a": 0.6, "b": 0.4})
+
+
+def test_limit_weights_leaves_material_budget_shortfall_invalid():
+    strategy = bt.Strategy("s")
+    strategy.temp["weights"] = {"a": np.float16(0.8), "b": np.float16(0.1)}
+
+    with pytest.raises(ValueError, match="sum to 1"):
+        algos.LimitWeights(0.6)(strategy)
+
+
+@pytest.mark.parametrize("wide_weight", [0.4996, 0.5002])
+def test_limit_weights_leaves_budget_errors_beyond_directional_roundoff(wide_weight):
+    strategy = bt.Strategy("s")
+    strategy.temp["weights"] = {"a": np.float16(0.5), "b": wide_weight}
+    promoted = pd.Series({"a": 0.5, "b": wide_weight})
+
+    # The other weight is wide, so any budget error must fit in the range
+    # of values that round to float16(0.5), in the required direction.
+    try:
+        expected = bt.ffn.limit_weights(promoted, 0.7)
+    except ValueError:
+        with pytest.raises(ValueError, match="sum to 1"):
+            algos.LimitWeights(0.7)(strategy)
+    else:
+        assert algos.LimitWeights(0.7)(strategy)
+        pd.testing.assert_series_equal(strategy.temp["weights"], expected)
+
+
+def test_limit_weights_preserves_validation_for_missing_object_weights():
+    weights = pd.Series({"a": np.float16(0.8), "b": pd.NA}, dtype=object)
+    strategy = bt.Strategy("s")
+    strategy.temp["weights"] = weights
+
+    with pytest.raises(ValueError):
+        algos.LimitWeights(0.6)(strategy)
+    assert strategy.temp["weights"] is weights
 
 
 def test_limit_weights_narrow_float_limit_below_equal_weight_clears_weights():

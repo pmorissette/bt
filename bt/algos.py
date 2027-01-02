@@ -1138,8 +1138,10 @@ class StatTotalReturn(Algo):
         loc = target.universe.loc
         start = t0 - self.lookback
         prc = loc[start:t0, selected]
-        if len(prc) == 0 and pd.Timestamp(start) <= t0:
-            return False
+        if len(prc) == 0:
+            if pd.Timestamp(start) <= t0:
+                return False
+            raise IndexError("lookback window starts after its end")
         target.temp["stat"] = prc.calc_total_return()
         return True
 
@@ -1222,8 +1224,10 @@ class StatMultiPeriodReturn(Algo):
             loc = prices.loc if use_prices else target.universe.loc
             start = t0 - lookback
             prc = loc[start:t0] if use_prices else loc[start:t0, selected]
-            if len(prc) == 0 and pd.Timestamp(start) <= t0:
-                return False
+            if len(prc) == 0:
+                if pd.Timestamp(start) <= t0:
+                    return False
+                raise IndexError("lookback window starts after its end")
             returns.append(prc.calc_total_return())
             active_weights.append(weight)
         target.temp["stat"] = pd.concat(returns, axis=1).dot(active_weights)
@@ -2131,6 +2135,9 @@ class LimitWeights(Algo):
     target entries and a 40% limit, a following ``Rebalance`` closes its
     existing positions and leaves it in cash.
 
+    When narrow floating-point weights are promoted, a budget within their
+    rounding precision is normalized to one before applying the cap.
+
     See ffn's limit_weights for more information.
 
     Args:
@@ -2148,6 +2155,21 @@ class LimitWeights(Algo):
         super().__init__()
         self.limit = limit
 
+    @staticmethod
+    def _budget_roundoff(weights, residual):
+        # A stored weight can differ from the original by half the distance
+        # to the next representable value in the direction of the correction.
+        direction = math.copysign(math.inf, residual)
+        slack = 0.0
+        with np.errstate(over="ignore", under="ignore"):
+            for weight in weights:
+                bound = weight.dtype.type(direction)
+                neighbor = np.nextafter(weight, bound)
+                if np.isinf(neighbor):
+                    neighbor = np.nextafter(weight, -bound)
+                slack += abs(float(neighbor) - float(weight)) / 2
+        return slack
+
     def __call__(self, target):
         if "weights" not in target.temp:
             return True
@@ -2157,20 +2179,30 @@ class LimitWeights(Algo):
             return True
 
         limit = _promote_narrow_float(self.limit)
-        if isinstance(tw, pd.Series):
-            if isinstance(tw.dtype, pd.Float32Dtype) or (isinstance(tw.dtype, np.dtype) and tw.dtype.type in (np.float16, np.float32)):
-                tw = tw.astype(float)
-            elif tw.dtype == object and any(_promote_narrow_float(v) is not v for v in tw):
-                tw = tw.map(_promote_narrow_float)
-        elif isinstance(tw, dict) and any(_promote_narrow_float(v) is not v for v in tw.values()):
-            tw = {k: _promote_narrow_float(v) for k, v in tw.items()}
-
         # if the limit < equal weight then set weights to 0
         if limit < 1.0 / len(tw):
-            tw = {}
-        else:
-            tw = bt.ffn.limit_weights(tw, limit)
-        target.temp["weights"] = tw
+            target.temp["weights"] = {}
+            return True
+
+        narrow = ()
+        dtype = getattr(tw, "dtype", None)
+        if isinstance(tw, pd.Series) and getattr(dtype, "type", None) in (np.float16, np.float32):
+            narrow = tw.to_numpy(dtype=dtype.type, na_value=np.nan)
+            tw = tw.astype(float)
+        elif isinstance(tw, dict) or (isinstance(tw, pd.Series) and dtype == object):
+            is_dict = isinstance(tw, dict)
+            values = tw.values() if is_dict else tw
+            narrow = [value for value in values if _promote_narrow_float(value) is not value]
+            if narrow:
+                tw = pd.Series({key: _promote_narrow_float(value) for key, value in tw.items()}) if is_dict else tw.map(_promote_narrow_float)
+
+        if len(narrow) and tw.dtype.kind == "f":
+            budget = tw.sum(skipna=False)
+            residual = 1.0 - budget
+            if pd.notna(residual) and 0.0 < abs(residual) <= np.finfo(np.float16).eps and abs(residual) <= self._budget_roundoff(narrow, residual):
+                tw = tw / budget
+
+        target.temp["weights"] = bt.ffn.limit_weights(tw, limit)
 
         return True
 
